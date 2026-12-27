@@ -1,0 +1,14 @@
+# Files that must never be uploaded when the site goes online. Vercel doesn't read .gitignore,
+# so everything private has to be in this list too.
+
+# backups hold emails of guests
+/backups
+
+# keys: these go into Vercel's settings instead
+.env*
+
+# not needed online
+/tests
+/supabase
+*.tsbuildinfo
+*.log

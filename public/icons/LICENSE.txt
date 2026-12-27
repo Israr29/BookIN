@@ -1,0 +1,4 @@
+globe.webp, house.webp, reception-bell.webp, door.webp, clipboard.webp, shield.webp, calendar.webp,
+price-tag.webp and laurel.webp were made for BookIN. They are original 3D renders and can be used and
+changed freely in this project.
+The map on the globe uses public domain data from Natural Earth.

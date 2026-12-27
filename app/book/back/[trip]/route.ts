@@ -1,0 +1,25 @@
+import { revalidateTag } from "next/cache";
+import { redirect } from "next/navigation";
+
+import { getCheckoutUrl } from "@/lib/listings";
+import { datesTag } from "@/lib/places";
+import { emptySearch, getTripQuery } from "@/lib/search";
+import { dropTrip, getTrip } from "@/lib/trips";
+
+// Safepay sends guests here when they cancel on the payment page. We let go of
+// the dates and show the checkout page again.
+export async function GET(_: Request, { params }: RouteContext<"/book/back/[trip]">) {
+  const trip = await getTrip((await params).trip);
+  if (!trip) redirect("/trips");
+  if (trip.status === "confirmed" || trip.status === "cancelled") redirect(`/trips/${trip.id}`);
+
+  let current = trip;
+  if (trip.status === "pending") {
+    // If Safepay is away, the hold ends by itself after 40 minutes.
+    current = await dropTrip(trip).catch(() => trip);
+    revalidateTag(datesTag, { expire: 0 });
+  }
+  if (current.status === "confirmed") redirect(`/trips/${trip.id}`);
+  const url = getCheckoutUrl(trip.listingId, getTripQuery({ ...emptySearch, ...trip }), trip.roomId);
+  redirect(trip.discountCode ? `${url}&code=${trip.discountCode}` : url);
+}
