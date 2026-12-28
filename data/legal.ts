@@ -3,8 +3,8 @@
 // detail is missing, and mark themselves as a draft.
 export const legal = {
   updatedOn: "December 27, 2026", // change it when the text of a page changes
-  owner: "Israr Ahmed", // your full name, or your company's name
-  email: "im.israrahmed29@gmail.com", // where guests can write to you
+  owner: "", // your full name, or your company's name
+  email: "", // where guests can write to you
   countries: "guests in Pakistan", // who BookIN is for, such as "guests in Pakistan"
   law: "Pakistan", // the country whose law counts, such as "Pakistan"
   replyTime: "within 7 days", // how fast you answer, such as "within 7 days"
