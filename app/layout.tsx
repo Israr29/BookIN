@@ -31,7 +31,7 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image" },
   // Prove to Google Search Console that this site is ours. They are no secret.
   verification: {
-    google: ["aIG5SbqgguQpX2WoYsE8dkrYumYUYAHEksf8_PJ2eqo", "qKC1DK65X9rCFnEVb_589tp68fenoh2mmzqIm34pp0o"],
+    google: [],
   },
 };
 
