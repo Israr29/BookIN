@@ -43,3 +43,22 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Private credentials
+*.key
+*.p12
+*.pfx
+*.ppk
+credentials.json
+service-account*.json
+
+# Database exports
+*.sql.gz
+*.dump
+*.sqlite
+*.sqlite3
+
+# Logs and local settings
+*.log
+.envrc
+.npmrc
