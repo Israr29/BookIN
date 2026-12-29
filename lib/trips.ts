@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { holdMinutes } from "@/lib/booking";
 import { getPayment, giveMoneyBack, isSafepayReady } from "@/lib/payments";
 import { reportProblem } from "@/lib/problems";
-import { sendTripEmail } from "@/lib/send-receipt";
+import { isEmailReady, sendTripEmail } from "@/lib/send-receipt";
 import { getSession } from "@/lib/session";
 import { adminDatabase } from "@/lib/supabase";
 import type { Trip } from "@/types";
@@ -40,6 +40,8 @@ const toTrip = (row: Row): Trip => ({
   charge: row.safepay_charge,
   refundedAt: row.refunded_at,
   createdAt: row.created_at,
+  paidAt: row.paid_at ?? null,
+  booked: row.booked_place ?? null,
   receiptSentAt: row.receipt_sent_at,
   cancelSentAt: row.cancel_sent_at,
 });
@@ -175,37 +177,71 @@ export async function dropTrip(trip: Trip): Promise<Trip> {
   return releaseTrip(trip);
 }
 
-// Looks at every payment of the last week that isn't finished, for guests who paid and
-// never came back to the website. app/api/daily runs it once a day.
+const pageSize = 100;
+const longest = 240_000; // milliseconds. The daily check may take 5 minutes (app/api/daily)
+
+// Finishes what is still open, for guests who paid and never came back to the website:
+// - refunds that had to wait
+// - payments of the last week that we don't know the end of
+// - receipts and cancellations that were never emailed
+// app/api/daily runs it once a day. The oldest ones go first, page after page, so none is
+// ever left out because there are too many newer ones.
 export async function checkOpenTrips() {
+  const end = Date.now() + longest;
   const lastWeek = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const { data, error } = await getAdmin()
-    .from("bookings")
-    .select("*")
-    .or(
-      `and(status.in.(pending,expired),created_at.gt.${lastWeek}),` +
-        "and(status.eq.cancelled,safepay_charge.not.is.null,refunded_at.is.null)",
-    )
-    .order("created_at", { ascending: false })
-    .limit(200);
-  check(error);
-  const trips = (data ?? []).map(toTrip);
-  let changed = 0;
-  let failed = 0;
-  // A few at a time, so Safepay doesn't get everything at once.
-  for (let start = 0; start < trips.length; start += 5) {
-    const batch = trips.slice(start, start + 5);
-    const results = await Promise.allSettled(batch.map(finishTrip));
-    results.forEach((result, index) => {
-      if (result.status === "rejected") {
-        failed += 1;
-        reportProblem("The daily check could not finish a booking", result.reason);
-      } else if (result.value.status !== batch[index].status || result.value.refundedAt !== batch[index].refundedAt) {
-        changed += 1;
-      }
+  const today = new Date().toISOString().slice(0, 10);
+  const groups = [
+    "and(status.eq.cancelled,safepay_charge.not.is.null,refunded_at.is.null)",
+    `and(status.in.(pending,expired),created_at.gt.${lastWeek})`,
+    `and(status.eq.confirmed,safepay_charge.not.is.null,receipt_sent_at.is.null,checkout_day.gte.${today}),` +
+      `and(status.eq.cancelled,refunded_at.not.is.null,cancel_sent_at.is.null,checkout_day.gte.${today})`,
+  ];
+  const result = { checked: 0, changed: 0, failed: 0, isDone: true };
+  await checkGroup(groups[0], end, result, finishTrip);
+  await checkGroup(groups[1], end, result, finishTrip);
+  if (isEmailReady) {
+    await checkGroup(groups[2], end, result, async (trip) => {
+      await sendTripEmail(trip);
+      return trip;
     });
   }
-  return { checked: trips.length, changed, failed };
+  if (!result.isDone) reportProblem("The daily check ran out of time. The rest waits for tomorrow", { code: `${result.checked} checked` });
+  return result;
+}
+
+type CheckResult = { checked: number; changed: number; failed: number; isDone: boolean };
+
+async function checkGroup(group: string, end: number, result: CheckResult, finish: (trip: Trip) => Promise<Trip>) {
+  let last: Trip | undefined;
+  for (;;) {
+    // Goes on after the last trip of the page before, not at a row number: trips that are
+    // finished leave this list, and that would shift the others.
+    let question = getAdmin().from("bookings").select("*").or(group);
+    if (last) question = question.or(`created_at.gt."${last.createdAt}",and(created_at.eq."${last.createdAt}",id.gt.${last.id})`);
+    const { data, error } = await question.order("created_at").order("id").limit(pageSize);
+    check(error);
+    const trips = (data ?? []).map(toTrip);
+    // A few at a time, so Safepay doesn't get everything at once.
+    for (let start = 0; start < trips.length; start += 5) {
+      if (Date.now() > end) {
+        result.isDone = false;
+        return;
+      }
+      const batch = trips.slice(start, start + 5);
+      const answers = await Promise.allSettled(batch.map(finish));
+      answers.forEach((answer, index) => {
+        result.checked += 1;
+        if (answer.status === "rejected") {
+          result.failed += 1;
+          reportProblem("The daily check could not finish a booking", answer.reason);
+        } else if (answer.value.status !== batch[index].status || answer.value.refundedAt !== batch[index].refundedAt) {
+          result.changed += 1;
+        }
+      });
+    }
+    last = trips.at(-1);
+    if (trips.length < pageSize) return;
+  }
 }
 
 function finishTrip(trip: Trip) {

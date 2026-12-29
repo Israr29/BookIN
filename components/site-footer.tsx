@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
-import { LoginLink } from "@/components/login-button";
+import { FooterAccount, FooterAccountLoading } from "@/components/footer-account";
 import { legalPages } from "@/data/legal";
 
 const columns = [
@@ -13,11 +14,7 @@ const columns = [
   },
   {
     title: "Your account",
-    links: [
-      { label: "Sign up", login: "signup" },
-      { label: "Log in", login: "login" },
-      { label: "Profile", href: "/profile" },
-    ],
+    links: "account", // depends on who is logged in
   },
   {
     title: "Your trips",
@@ -37,17 +34,19 @@ export function SiteFooter() {
           <div key={column.title}>
             <h2 className="text-sm font-medium">{column.title}</h2>
             <ul className="mt-3 space-y-2">
-              {column.links.map((link) => (
-                <li key={link.label}>
-                  {"login" in link ? (
-                    <LoginLink step={link.login}>{link.label}</LoginLink>
-                  ) : (
+              {column.links === "account" ? (
+                <Suspense fallback={<FooterAccountLoading />}>
+                  <FooterAccount />
+                </Suspense>
+              ) : (
+                column.links.map((link) => (
+                  <li key={link.label}>
                     <Link href={link.href} className="inline-block py-0.5 text-sm hover:underline">
                       {link.label}
                     </Link>
-                  )}
-                </li>
-              ))}
+                  </li>
+                ))
+              )}
             </ul>
           </div>
         ))}

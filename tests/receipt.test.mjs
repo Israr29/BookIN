@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { test } from "node:test";
 
-import { writeReceiptEmail } from "../lib/receipt-email.ts";
+// Node doesn't know that "@/" means this project's folder, so we tell it.
+registerHooks({
+  resolve: (name, context, next) =>
+    next(name.startsWith("@/") ? new URL(`../${name.slice(2)}.ts`, import.meta.url).href : name, context),
+});
+const { writeReceiptEmail } = await import("../lib/receipt-email.ts");
+const { getReceipt } = await import("../lib/receipt.ts");
 
 const receipt = {
   number: "31C7B933",
   guest: { name: '<img src="x">', email: "guest@example.com" },
-  bookedOn: "Thu, Dec 24, 2026",
+  paidOn: "Thu, Dec 24, 2026",
   place: "Villa in Rawalpindi",
   city: "Rawalpindi",
   location: "Rawalpindi, Pakistan",
@@ -38,4 +45,31 @@ test("a cancelled trip never says booked, and only a real refund says refunded",
   }
   assert.ok(!waiting.text.includes("Refunded") && waiting.text.includes("on its way back"));
   assert.ok(refunded.text.includes("Refunded to your card: -$460.00"));
+});
+
+test("the subject says that it is a test", () => {
+  for (const change of [{}, { isCancelled: true }, { isCancelled: true, isRefunded: true }]) {
+    const { subject, text } = writeReceiptEmail({ ...receipt, ...change });
+    assert.ok(subject.startsWith("[TEST]"), subject);
+    assert.match(text, /no real money/i);
+  }
+});
+
+const trip = {
+  id: "31c7b933-0000-4000-8000-000000000001", status: "confirmed", listingId: "h", roomId: null, from: "2027-01-10", to: "2027-01-12",
+  adults: 2, children: 0, infants: 0, pricePerNight: 210, cleaningFee: 40, discountCode: null, discount: 0, total: 460,
+  createdAt: "2026-12-24T23:58:00Z", paidAt: "2026-12-25T00:03:00Z", refundedAt: null,
+  booked: { type: "home", title: "Old title", city: "Rawalpindi", country: "Pakistan", propertyType: "Villa", photo: { id: "old", alt: "" }, room: null },
+};
+const listing = { type: "home", id: "h", propertyType: "House", title: "New title", city: "Islamabad", country: "Pakistan", photos: [{ id: "new", alt: "" }] };
+const guest = { name: "Sam", email: "sam@example.com" };
+
+test("a receipt keeps the payment day and the place as it was booked", () => {
+  const now = getReceipt(trip, listing, guest, "");
+  assert.equal(now.paidOn, "Fri, Dec 25, 2026"); // booked before midnight, paid after it
+  assert.deepEqual([now.place, now.location, now.photo.id], ["Villa in Rawalpindi", "Rawalpindi, Pakistan", "old"]);
+  // Bookings from before we saved this.
+  const older = getReceipt({ ...trip, paidAt: null, booked: null }, listing, guest, "");
+  assert.equal(older.paidOn, "Thu, Dec 24, 2026");
+  assert.deepEqual([older.place, older.photo.id], ["House in Islamabad", "new"]);
 });

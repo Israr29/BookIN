@@ -1,3 +1,4 @@
+import { plainDigits, readAmounts } from "@/lib/amounts";
 import { emptySearch, formatDates, formatGuests, maxGuests, maxInfants, readSearch, type Search } from "@/lib/search";
 import type { Home, Room } from "@/types";
 
@@ -10,6 +11,7 @@ export type Wishes = Search & {
   beds: number; // how many beds, 0 means any
   bedKind: "" | BedKind;
   maxPrice: number; // US dollars, 0 means no limit
+  minPrice: number; // the same for "over $150"
   priceFor: "night" | "stay"; // "stay" is the whole trip with cleaning
   nights: number; // when they said "3 nights" but no dates
   amenities: AmenityKey[];
@@ -76,7 +78,7 @@ const maxNights = 60;
 
 export const emptyWishes: Wishes = {
   ...emptySearch,
-  places: [], propertyTypes: [], bedrooms: 0, beds: 0, bedKind: "", maxPrice: 0, priceFor: "night", nights: 0,
+  places: [], propertyTypes: [], bedrooms: 0, beds: 0, bedKind: "", maxPrice: 0, minPrice: 0, priceFor: "night", nights: 0,
   amenities: [], words: [], sortBy: "",
 };
 
@@ -145,6 +147,7 @@ export function checkWishes(value: unknown, knownPlaces: string[], today: string
     beds: toNumber(raw.beds, 20),
     bedKind: bedKinds.find((kind) => kind === raw.bedKind) ?? "",
     maxPrice: toNumber(Math.floor(Number(raw.maxPrice)), 100_000),
+    minPrice: toNumber(Math.ceil(Number(raw.minPrice)), 100_000),
     priceFor: raw.priceFor === "stay" ? "stay" : "night",
     nights: from ? 0 : nights,
     amenities: pick(raw.amenities, amenityKeys, 6),
@@ -153,35 +156,55 @@ export function checkWishes(value: unknown, knownPlaces: string[], today: string
   };
 }
 
-const numberWords =
-  /\b(ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand)\b/i;
+// Every number in a text, whatever it is about. "1.5k" is 1500.
+const readNumbers = (text: string) =>
+  Array.from(plainDigits(text).matchAll(/(\d+(?:\.\d+)?)\s*(k\b)?/gi), ([, number, k]) => Number(number) * (k ? 1000 : 1));
 
-// The numbers in a text. "1,500" is 1500, "1.5k" is 1500, and Urdu digits count too.
-function readNumbers(text: string) {
-  const plain = text
-    .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) & 15))
-    .replace(/(\d)[,\u066C](?=\d{3})/g, "$1");
-  return [...plain.matchAll(/(\d+(?:\.\d+)?)\s*(k\b)?/gi)].map(
-    ([, number, thousands]) => Number(number) * (thousands ? 1000 : 1),
+const smallestLoosePrice = 10; // "120" alone can be a price. "4" alone is more often the guests
+
+// The amounts in a sentence that can be a price: not the guests, the nights or a date.
+const readPrices = (sentence: string) =>
+  readAmounts(sentence).filter(
+    ({ value, isMoney, isLimit, isCount, isPercent }) =>
+      !isPercent && (isMoney || (!isCount && (isLimit || (value >= smallestLoosePrice && !(value >= 2024 && value <= 2035))))),
   );
-}
 
-// True when the guest really wrote this price, such as "$1,500" or "two hundred". In
+// True when the guest really wrote this price, such as "$1,500" or "two hundred dollars". In
 // "2 guests, fair price" nobody gave a limit, so the AI can't add one.
 export function hasPrice(sentence: string, price: number) {
-  return numberWords.test(sentence) || readNumbers(sentence).some((number) => Math.floor(number) === price);
+  return readPrices(sentence).some(({ value }) => Math.floor(value) === price);
 }
 
-// Checks what the AI wrote. Every price, rating or date must come from what we gave
-// it. It may round 4.92 to 4.9, and count to five by itself.
+// True when a guest talks about an amount of money, even if we can't tell which one.
+export const mentionsMoney = (sentence: string) => readAmounts(sentence).some((amount) => amount.isMoney);
+
+// The prices in what we gave the AI: in sentences, and in data such as "perNight":58.
+function readKnownPrices(source: string) {
+  const data = source.matchAll(/"[^"]*(?:price[^"]*|night|total[^"]*|fee|cost)":\s*(\d+(?:\.\d+)?)/gi);
+  const prices = Array.from(data, ([, number]) => Number(number));
+  return [...prices, ...readAmounts(source).filter((amount) => amount.isMoney || amount.isLimit).map(({ value }) => value)];
+}
+
+// Checks what the AI wrote. Every price, rating or date must come from what we gave it. It
+// may round 4.92 to 4.9, and count to five by itself, but never when it is about money.
 export function hasOnlyKnownNumbers(text: string, source: string) {
   const known = readNumbers(source);
+  const knownPrices = readKnownPrices(source);
+  const knownPercents = readAmounts(source).filter((amount) => amount.isPercent).map(({ value }) => value);
+  const amounts = readAmounts(text);
+  if (amounts.some(({ value, isMoney }) => isMoney && !knownPrices.includes(value))) return false;
+  if (amounts.some(({ value, isPercent }) => isPercent && !knownPercents.includes(value))) return false;
+
   return readNumbers(text).every((number) => {
     if (Number.isInteger(number) && number <= 5) return true;
     const decimals = String(number).split(".")[1]?.length ?? 0;
     return known.some((item) => item === number || (decimals > 0 && Number(item.toFixed(decimals)) === number));
   });
 }
+
+// "Under $50 and over $150" can never be true for one place.
+export const hasImpossiblePrice = ({ minPrice, maxPrice }: Pick<Wishes, "minPrice" | "maxPrice">) =>
+  minPrice > 0 && maxPrice > 0 && minPrice > maxPrice;
 
 export type Chip = { label: string; without: Wishes };
 
@@ -211,10 +234,9 @@ export function getChips(wishes: Wishes): Chip[] {
     const count = wishes.beds || 1;
     add(`${count} ${kind}${count === 1 ? "bed" : "beds"}`, { beds: 0, bedKind: "" });
   }
-  if (wishes.maxPrice) {
-    const price = `$${wishes.maxPrice.toLocaleString("en-US")}`;
-    add(`Up to ${price} ${wishes.priceFor === "stay" ? "in total" : "a night"}`, { maxPrice: 0 });
-  }
+  const price = (amount: number) => `$${amount.toLocaleString("en-US")} ${wishes.priceFor === "stay" ? "in total" : "a night"}`;
+  if (wishes.minPrice) add(`From ${price(wishes.minPrice)}`, { minPrice: 0 });
+  if (wishes.maxPrice) add(`Up to ${price(wishes.maxPrice)}`, { maxPrice: 0 });
   for (const key of wishes.amenities) {
     add(capital(key), { amenities: wishes.amenities.filter((item) => item !== key) });
   }

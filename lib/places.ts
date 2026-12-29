@@ -31,6 +31,7 @@ export type Filters = {
   bedKind?: string;
   beds?: number;
   maxPrice?: number;
+  minPrice?: number;
   priceNights?: number;
   amenityGroups?: string[][];
   wordGroups?: string[][];
@@ -94,6 +95,7 @@ function toQuestion(filters: Filters) {
     bed_kind: filters.bedKind,
     min_beds: filters.beds,
     max_price: filters.maxPrice,
+    min_price: filters.minPrice, // only sent when it is set, so a database without it still works
     price_nights: filters.priceNights,
     amenity_groups: filters.amenityGroups,
     word_groups: filters.wordGroups,
@@ -101,9 +103,11 @@ function toQuestion(filters: Filters) {
   };
 }
 
+type FoundPlaces = { listings: Listing[]; total: number; ignoresMinPrice?: boolean };
+
 // One batch of places: "count" of them, after skipping the first "skip".
 // "total" is how many there are in all batches together.
-export async function findPlaces(filters: Filters, count: number, skip = 0) {
+export async function findPlaces(filters: Filters, count: number, skip = 0): Promise<FoundPlaces> {
   "use cache";
   cacheLife("minutes");
   cacheTag(datesTag);
@@ -121,6 +125,12 @@ export async function findPlaces(filters: Filters, count: number, skip = 0) {
 
   // This code means we skipped past the last place.
   if (error?.code === "PGRST103") return { listings: [], total: 0 };
+  // The database still has the version of find_listings without a lowest price. Then we search
+  // without it and say so, instead of showing nothing.
+  if (error?.code === "PGRST202" && filters.minPrice) {
+    const found: FoundPlaces = await findPlaces({ ...filters, minPrice: undefined }, count, skip);
+    return { ...found, ignoresMinPrice: true };
+  }
   check(error);
   return { listings: data as unknown as Listing[], total: total ?? 0 };
 }

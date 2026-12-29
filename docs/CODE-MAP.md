@@ -10,13 +10,13 @@ Which file does what. Back to the [README](../README.md).
 | `components/ui/` | shadcn/ui parts: button, card, badge, separator |
 | `components/site-header.tsx` | The bar at the top of every page |
 | `components/account-menu.tsx` | The menu that opens from the header |
-| `components/site-footer.tsx` | The links at the bottom of every page |
-| `app/not-found.tsx` | What visitors see when a page doesn't exist |
+| `components/site-footer.tsx`, `components/footer-account.tsx` | The links at the bottom of every page |
+| `app/not-found.tsx`, `public/lost/` | What visitors see when a page doesn't exist |
 | `app/homes/[id]/`, `app/hotels/[id]/` | One page each for every home and every hotel. The id in the address picks which one |
 | `components/listing-page.tsx` | What those two pages show |
 | `components/booking-card.tsx`, `components/booking-bar.tsx` | Dates, guests and price: the card on computers, the bar on phones |
 | `components/section-nav.tsx` | The menu that replaces the header while you scroll a home or hotel |
-| `components/area-map.tsx` | The free OpenStreetMap map |
+| `components/area-map.tsx` | The free OpenStreetMap map. It loads when someone presses its button |
 | `lib/use-booking.ts` | Keeps the chosen dates, guests and room in the page address |
 | `lib/booking.ts` | The rules for free days, rooms and prices |
 | `components/login-dialog.tsx` | The login and sign up pop-up |
@@ -31,6 +31,8 @@ Which file does what. Back to the [README](../README.md).
 | `lib/session.ts` | Asks Supabase who is logged in |
 | `lib/rate-limit.ts` | Slows down people who try too often. All servers count together in Supabase |
 | `lib/problems.ts`, `instrumentation.ts` | Write down what went wrong, without anything private |
+| `components/visit-counter.tsx`, `lib/visit-counter.ts` | Counts visits with Ahrefs on public pages, and takes private parts out of the addresses |
+| `lib/read-text.ts` | Reads a message from Safepay, but never more than it should be |
 | `app/api/daily/route.ts`, `vercel.json` | The daily check for payments and refunds that aren't finished |
 | `scripts/backup.mjs` | Saves a backup with `npm run backup` |
 | `supabase/security.sql` | The tables for try-limits and problems |
@@ -50,6 +52,7 @@ Which file does what. Back to the [README](../README.md).
 | `lib/receipt.ts` | Collects what a receipt says |
 | `lib/receipt-email.ts`, `components/receipt-pdf.tsx` | The email and the PDF receipt |
 | `lib/send-receipt.ts` | Sends each booking and cancellation email once |
+| `lib/break-long.ts` | Puts a very long email address on two lines in the PDF |
 | `app/trips/[id]/receipt/route.ts` | Downloads the PDF receipt |
 | `supabase/bookings.sql` | The bookings table and the rules against double bookings |
 | `components/discount-card.tsx`, `lib/offers.ts` | The coupon that guests tear to use a discount, and the code on it |
@@ -74,7 +77,9 @@ Which file does what. Back to the [README](../README.md).
 | `lib/trip-ai.ts` | Asks Gemini to read messages and write answers |
 | `lib/helper-facts.ts` | The facts about BookIN that the helper may use in its answers |
 | `lib/wishes.ts` | Checks what Gemini answers and drops what isn't right |
+| `lib/amounts.ts` | Finds the prices in a sentence, so the AI can't make one up |
 | `components/compare-*.tsx` | The "Compare" ticks, the bar with the ticked places and the side-by-side window |
+| `components/search-results-area.tsx` | Shows on the search page that a new list is loading, and tells screen readers how many places there are |
 | `lib/compare.ts`, `lib/compare-actions.ts` | Loads the places to compare and asks the AI which one fits best |
 | `lib/place-facts.ts` | What the AI may know about a place |
 | `lib/helper-actions.ts` | Searches the database for the helper |

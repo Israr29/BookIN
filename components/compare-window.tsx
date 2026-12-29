@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, useTransition, type CSSProperties, type Re
 import { useAccount } from "@/components/account-provider";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { getAmenityRows, type ComparedPlace, type PickedPlace, type Verdict } from "@/lib/compare";
+import { firstAmenities, getAmenityRows, getAskedFacts, type ComparedPlace, type PickedPlace, type Verdict } from "@/lib/compare";
 import { askWhichFits, loadComparison } from "@/lib/compare-actions";
 import { money } from "@/lib/listings";
 import { cn } from "@/lib/utils";
@@ -50,6 +50,7 @@ function Comparison({ picked, onRemove, trip }: Pick<Props, "picked" | "onRemove
   const [wish, setWish] = useState("");
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [problem, setProblem] = useState("");
+  const [showsAll, setShowsAll] = useState(false); // every amenity
   const [isAsking, startAsking] = useTransition();
   const { hasAI } = useAccount();
 
@@ -86,6 +87,10 @@ function Comparison({ picked, onRemove, trip }: Pick<Props, "picked" | "onRemove
 
   const places = loaded?.filter((place) => ids.includes(place.id)) ?? [];
   const best = verdict ? ids.indexOf(verdict.bestId) : -1;
+  const amenityRows = getAmenityRows(places, verdict?.wanted);
+  // Never hides an amenity that the guest asked for.
+  const firstRows = Math.max(firstAmenities, amenityRows.filter((row) => row.isWanted).length);
+  const shownRows = showsAll ? amenityRows : amenityRows.slice(0, firstRows);
   const hasDates = places.some((place) => place.nights > 0);
 
   return (
@@ -134,6 +139,7 @@ function Comparison({ picked, onRemove, trip }: Pick<Props, "picked" | "onRemove
                 {place.id === verdict?.bestId && <span className="text-primary">, your best fit</span>}
               </p>
               <Note text={verdict?.notes[place.id]} />
+              <AskedFacts place={places.find((item) => item.id === place.id)} verdict={verdict} />
             </li>
           ))}
         </ul>
@@ -184,6 +190,7 @@ function Comparison({ picked, onRemove, trip }: Pick<Props, "picked" | "onRemove
               <Cell key={place.id} className="md:text-[0.9375rem]">
                 {index === best && <span className="font-semibold">Your best fit. </span>}
                 <Note text={verdict?.notes[place.id]} />
+                <AskedFacts place={places.find((item) => item.id === place.id)} verdict={verdict} />
               </Cell>
             ))}
           </Row>
@@ -222,7 +229,7 @@ function Comparison({ picked, onRemove, trip }: Pick<Props, "picked" | "onRemove
             />
             <TextRow label="Guests" places={places} show={(place) => (place.guests === 1 ? "1 guest" : `Up to ${place.guests}`)} />
             <TextRow label="Beds" places={places} show={(place) => place.beds} />
-            {getAmenityRows(places, verdict?.wanted).map((row) => (
+            {shownRows.map((row) => (
               <Row key={row.name} label={row.name} isStrong={row.isWanted}>
                 {places.map((place, index) => (
                   <Cell key={place.id}>
@@ -235,6 +242,21 @@ function Comparison({ picked, onRemove, trip }: Pick<Props, "picked" | "onRemove
                 ))}
               </Row>
             ))}
+            {amenityRows.length > firstRows && (
+              <div role="row">
+                <div role="cell" aria-colspan={picked.length + 1} className="mt-3 border-t pt-3 pb-1 md:mt-0">
+                  <button
+                    type="button"
+                    aria-expanded={showsAll}
+                    onClick={() => setShowsAll(!showsAll)}
+                    className="cursor-pointer rounded-md text-[0.9375rem] font-medium underline underline-offset-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    {showsAll ? "Show fewer amenities" : `Show all ${amenityRows.length} amenities`}
+                  </button>
+                  {!showsAll && <span className="ml-2.5 text-sm text-muted-foreground">{firstRows} of {amenityRows.length} shown</span>}
+                </div>
+              </div>
+            )}
             <Row label="">
               {places.map((place, index) => (
                 <Cell key={place.id} className="pt-1">
@@ -267,6 +289,13 @@ function Note({ text }: { text?: string }) {
       <span className="block h-3 w-2/3 rounded-full bg-muted" />
     </span>
   );
+}
+
+// The facts that the guest asked for, such as the price. They come from our data, not from the AI.
+function AskedFacts({ place, verdict }: { place?: ComparedPlace; verdict: Verdict | null }) {
+  const facts = place && verdict ? getAskedFacts(place, verdict.asked) : [];
+  if (facts.length === 0) return null;
+  return <span className="mt-1.5 block font-medium">{facts.join(" · ")}</span>;
 }
 
 type RowProps = { label: string; isStrong?: boolean; className?: string; children: ReactNode };

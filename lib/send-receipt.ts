@@ -26,21 +26,18 @@ const mailer = createTransport({
   socketTimeout: 20_000,
 });
 
+const patience = 10; // minutes. Sending takes seconds, so after this the other try has stopped
+
+// Each trip gets each email once, even when two pages load at the same time or a server stops
+// halfway:
+// 1. We write down that we start. Only one try at a time gets the row back.
+// 2. We send it.
+// 3. Only when Gmail has taken it, we write down that it is sent.
+// If the server stops in between, the next visit or the daily check tries again.
 export async function sendTripEmail(trip: Trip) {
   if (!isEmailReady || !adminDatabase) return;
-  const bookings = adminDatabase.from("bookings");
-  const column = trip.status === "confirmed" ? "receipt_sent_at" : "cancel_sent_at";
-
-  // Marks the email as sent before sending it. When two pages load at the
-  // same time, only one of them gets the row back, so only one email goes out.
-  const { data: mine, error } = await bookings
-    .update({ [column]: new Date().toISOString() })
-    .eq("id", trip.id)
-    .eq("status", trip.status)
-    .is(column, null)
-    .select("id");
-  if (error) return reportProblem("Could not mark an email as sent", error);
-  if (mine.length === 0) return;
+  const kind = trip.status === "confirmed" ? "receipt" : "cancel";
+  if (!(await startEmail(trip, kind))) return;
 
   try {
     // The address comes from the guest's login, never from the browser.
@@ -54,6 +51,8 @@ export async function sendTripEmail(trip: Trip) {
     await mailer.sendMail({
       from: { name: "BookIN", address: user },
       to: email,
+      // The same id every time. If an email ever goes out twice, email apps can tell.
+      messageId: `<${kind}-${trip.id}@bookin>`,
       ...writeReceiptEmail(receipt),
       attachments: [
         await makeReceiptFile(receipt),
@@ -64,6 +63,52 @@ export async function sendTripEmail(trip: Trip) {
     // Only the kind of problem, because the full message can hold the address.
     const code = error instanceof Error && "code" in error ? error.code : "unknown";
     reportProblem("Could not send a trip email", { code });
-    await bookings.update({ [column]: null }).eq("id", trip.id); // tries again on the next visit
+    await writeTimes(trip, { [`${kind}_started_at`]: null }, { [`${kind}_sent_at`]: null }); // tries again on the next visit
+    return;
   }
+  const now = new Date().toISOString();
+  await writeTimes(trip, { [`${kind}_sent_at`]: now }, { [`${kind}_sent_at`]: now });
+}
+
+type Kind = "receipt" | "cancel";
+
+// Supabase answers with these when a column isn't there yet.
+const isMissingColumn = (error: { code: string } | null) => ["PGRST204", "42703"].includes(error?.code ?? "");
+
+// Returns true when it is our turn to send this email.
+async function startEmail(trip: Trip, kind: Kind) {
+  const [sent, started] = [`${kind}_sent_at`, `${kind}_started_at`];
+  const now = new Date();
+  const write = (column: string) =>
+    adminDatabase!
+      .from("bookings")
+      .update({ [column]: now.toISOString() })
+      .eq("id", trip.id)
+      .eq("status", trip.status)
+      .is(sent, null);
+
+  // Nobody has started yet. Two questions instead of one with "or", because Supabase checks an
+  // "or" again after the change, and then the row doesn't fit it anymore.
+  let { data, error } = await write(started).is(started, null).select("id");
+  if (!error && data?.length === 0) {
+    // Someone started, but so long ago that they must have stopped.
+    const before = new Date(now.getTime() - patience * 60_000).toISOString();
+    ({ data, error } = await write(started).lt(started, before).select("id"));
+  }
+  if (isMissingColumn(error)) {
+    // Until the newest supabase/bookings.sql has been run there is only "sent", so we write
+    // that down before sending. Then a server that stops halfway loses the email.
+    ({ data, error } = await write(sent).select("id"));
+  }
+  if (error) reportProblem("Could not start a trip email", error);
+  return Boolean(data?.length);
+}
+
+type Times = Record<string, string | null>;
+
+async function writeTimes(trip: Trip, times: Times, oldTimes: Times) {
+  const bookings = adminDatabase!.from("bookings");
+  let { error } = await bookings.update(times).eq("id", trip.id);
+  if (isMissingColumn(error)) ({ error } = await bookings.update(oldTimes).eq("id", trip.id));
+  if (error) reportProblem("Could not save when a trip email was sent", error);
 }

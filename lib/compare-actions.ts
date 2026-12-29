@@ -9,7 +9,7 @@ import { getIp, isAllowed } from "@/lib/rate-limit";
 import { countGuests, countNights, formatDates, formatGuests, getTripQuery, readSearch, type Search } from "@/lib/search";
 import { comparePlaces, isHelperReady } from "@/lib/trip-ai";
 import { mayUseAI } from "@/lib/visitor";
-import { maxSentence } from "@/lib/wishes";
+import { maxSentence, mentionsMoney } from "@/lib/wishes";
 import type { Listing } from "@/types";
 
 // The table. "trip" is the dates and guests, such as "from=2027-01-10&to=2027-01-12&adults=2".
@@ -55,6 +55,8 @@ export async function askWhichFits(ids: string[], trip: string, message: string)
         };
       }),
     }, countGuests(search));
+    // Someone who names a price always gets to see the real one.
+    if (mentionsMoney(wish) && !verdict.asked.includes("price")) verdict.asked = ["price", ...verdict.asked];
     return { verdict };
   } catch {
     return { problem: "The AI can't answer right now. Please try again in a minute. The table below is still right." };

@@ -33,8 +33,11 @@ export function RatingBox({ listing }: { listing: Listing }) {
         Guests rate this {listing.type} 4.8 or higher out of 5
       </p>
       <div className="order-1 px-5 text-center md:order-3 md:pl-0">
-        <p className="text-xl leading-tight font-semibold">{rating}</p>
-        <Stars rating={Math.round(listing.rating)} />
+        {/* The stars say the number to screen readers already. */}
+        <p className="text-xl leading-tight font-semibold" aria-hidden>
+          {rating}
+        </p>
+        <Stars rating={listing.rating} />
       </div>
       <a href="#reviews" className="order-4 px-5 text-center md:border-l md:pr-0">
         <span className="block text-xl leading-tight font-semibold">{listing.reviewCount}</span>

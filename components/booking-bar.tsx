@@ -61,6 +61,7 @@ export function BookingBar({ listing, offer }: { listing: Listing; offer: Offer 
           </div>
           <div className="space-y-3 border-t px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <BookingProblem booking={booking} />
+            <p className="text-center text-sm text-muted-foreground">Test booking, no real money is charged</p>
             <button
               type="button"
               onClick={() => setIsOpen(false)}

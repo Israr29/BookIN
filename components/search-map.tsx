@@ -2,7 +2,7 @@
 
 import { List, Map as MapIcon, Star, X } from "lucide-react";
 import Image from "next/image";
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { ListingLink } from "@/components/listing-link";
@@ -10,30 +10,19 @@ import { useFilters, useSearchMap } from "@/components/search-map-state";
 import { closeGreeting } from "@/lib/ask-helper";
 import { money, type Pin } from "@/lib/listings";
 import type * as MapLibrary from "@/lib/search-map";
+import { useMedia } from "@/lib/use-media";
 import { cn } from "@/lib/utils";
 
 type LoadedMap = { map: MapLibrary.Map; library: typeof MapLibrary };
 
 const wideScreen = "(min-width: 1024px)";
 
-function useIsWide() {
-  return useSyncExternalStore(
-    (onChange) => {
-      const query = matchMedia(wideScreen);
-      query.addEventListener("change", onChange);
-      return () => query.removeEventListener("change", onChange);
-    },
-    () => matchMedia(wideScreen).matches,
-    () => false,
-  );
-}
-
 // The map with price tags. On computers it stands next to the list. On phones and tablets
 // a button at the bottom opens it, and only then it loads.
 export function SearchMap() {
   const { pins, draftPrice, activeId, setActiveId, isMapOpen, setIsMapOpen, picked } = useSearchMap();
   const { search } = useFilters();
-  const isWide = useIsWide();
+  const isWide = useMedia(wideScreen);
   const isShown = isWide || isMapOpen;
   const [wasShown, setWasShown] = useState(false);
   if (isShown && !wasShown) setWasShown(true);
@@ -89,6 +78,22 @@ export function SearchMap() {
     if (loaded && isShown) fit(loaded);
   }, [loaded, areaIds, isShown]);
 
+  // The bottom of the page is behind the open map too, so the Tab key skips it.
+  const coversPage = isMapOpen && !isWide;
+  useEffect(() => {
+    const footer = document.querySelector("footer");
+    if (!coversPage || !footer) return;
+    footer.inert = true;
+    return () => {
+      footer.inert = false;
+    };
+  }, [coversPage]);
+
+  function closeCard() {
+    setOpenId("");
+    document.querySelector<HTMLElement>(`[data-pin="${openId}"]`)?.focus({ preventScroll: true });
+  }
+
   const withRoom = loaded ? loaded.library.findTagsWithRoom(visible, zoom) : [];
   const Icon = isMapOpen ? List : MapIcon;
 
@@ -129,7 +134,7 @@ export function SearchMap() {
               : "The map can't open in this browser. The list still works."}
           </p>
         )}
-        {opened && <PlaceCard key={opened.id} pin={opened} onClose={() => setOpenId("")} />}
+        {opened && <PlaceCard key={opened.id} pin={opened} onClose={closeCard} />}
       </section>
 
       {(pins?.length ?? 0) > 0 && (
@@ -145,6 +150,8 @@ export function SearchMap() {
             picked.length > 0 && !isMapOpen
               ? "bottom-[calc(9.5rem+env(safe-area-inset-bottom))] md:bottom-26"
               : "bottom-[calc(5.5rem+env(safe-area-inset-bottom))] md:bottom-6",
+            // On a phone on its side, the card of a place needs the left part.
+            isMapOpen && "[@media(max-height:32rem)]:max-lg:right-22 [@media(max-height:32rem)]:max-lg:left-auto [@media(max-height:32rem)]:max-lg:translate-x-0",
           )}
         >
           <Icon className="size-4" aria-hidden />
@@ -180,6 +187,7 @@ function PriceTag({ loaded, pin, isActive, isDot, onPoint, onOpen }: PriceTagPro
   return createPortal(
     <button
       type="button"
+      data-pin={pin.id}
       aria-label={`${pin.name}, ${money(pin.price)} a night`}
       onClick={(event) => {
         event.stopPropagation(); // a click on the map itself closes the card
@@ -198,11 +206,11 @@ function PriceTag({ loaded, pin, isActive, isDot, onPoint, onOpen }: PriceTagPro
 // Opens when someone clicks a price tag.
 function PlaceCard({ pin, onClose }: { pin: Pin; onClose: () => void }) {
   return (
-    <article className="absolute inset-x-4 bottom-21 z-10 mx-auto flex max-w-88 gap-3.5 rounded-3xl bg-background p-2.5 shadow-[0_6px_24px_rgba(0,0,0,0.22)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-3 lg:bottom-9">
-      <div className="relative size-26 shrink-0 overflow-hidden rounded-2xl bg-muted">
+    <article className="absolute inset-x-4 bottom-21 z-10 mx-auto flex max-w-88 [@media(max-height:32rem)]:max-lg:right-auto [@media(max-height:32rem)]:max-lg:bottom-2 [@media(max-height:22rem)]:max-lg:max-w-72 [@media(max-height:22rem)]:max-lg:p-1.5 gap-3.5 rounded-3xl bg-background p-2.5 shadow-[0_6px_24px_rgba(0,0,0,0.22)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-3 lg:bottom-9">
+      <div className="relative size-26 [@media(max-height:22rem)]:max-lg:size-18 shrink-0 overflow-hidden rounded-2xl bg-muted">
         <Image src={pin.photoUrl} alt={pin.photoAlt} fill sizes="7rem" className="object-cover" />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col py-1 pr-9 text-sm">
+      <div className="flex min-w-0 flex-1 flex-col py-1 [@media(max-height:22rem)]:max-lg:py-0 pr-9 text-sm">
         <h3 className="truncate text-[0.9375rem] font-semibold">
           <ListingLink
             id={pin.id}
@@ -212,7 +220,7 @@ function PlaceCard({ pin, onClose }: { pin: Pin; onClose: () => void }) {
             {pin.name}
           </ListingLink>
         </h3>
-        <p className="truncate text-muted-foreground">{pin.place}</p>
+        <p className="truncate text-muted-foreground [@media(max-height:22rem)]:max-lg:hidden">{pin.place}</p>
         <p className="mt-1 inline-flex items-center gap-1">
           <Star className="size-[0.7em] fill-current" aria-hidden />
           <span className="sr-only">Rated</span>

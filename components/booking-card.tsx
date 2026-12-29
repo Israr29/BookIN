@@ -91,7 +91,7 @@ export function BookingCard({ listing, offer }: { listing: Listing; offer: Offer
         <CancelNote booking={booking} />
         {offer && <DiscountCard offer={offer} booking={booking} />}
         <ReserveButton booking={booking} onNeedDates={() => setDatesOpen(true)} />
-        {nights > 0 && <p className="text-center text-sm">You won&apos;t be charged yet</p>}
+        {nights > 0 && <p className="text-center text-sm">Test booking, no real money is charged</p>}
         <PriceDetails booking={booking} discount={discount} />
       </div>
       </section>

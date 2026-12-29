@@ -42,8 +42,16 @@ export default function CookiesPage() {
       <FactList
         items={[
           {
-            name: "bookin-chats-1",
-            text: "Your last 10 chats with the trip helper, so they are still there after a refresh. They stay until you delete them.",
+            name: "bookin-chats-2-…",
+            text: "Your last 10 chats with the trip helper, so they are still there after a refresh. Each account has its own, and so do visitors who aren't logged in. They stay until you delete them.",
+          },
+          {
+            name: "bookin-owner",
+            text: "A scrambled account number, or “guest”. It tells other open tabs that someone logged in or out, so they don't keep showing the wrong chats.",
+          },
+          {
+            name: "bookin-welcome",
+            text: "Remembers when you closed the welcome card, so it stays away for a week.",
           },
           {
             name: "bookin-muted",
@@ -58,7 +66,8 @@ export default function CookiesPage() {
 
       <h2>Other websites</h2>
       <p>
-        Each home and hotel page shows a map from OpenStreetMap, which may set its own cookies. When you pay or log in with
+        A home or hotel page loads a map from OpenStreetMap when you press &ldquo;Show the map&rdquo;, and that website may
+        set its own cookies. When you pay or log in with
         Google, you go to the pages of Safepay or Google. They use their own cookies, and their own rules count there.
       </p>
 

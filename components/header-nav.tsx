@@ -4,7 +4,7 @@ import { Search as SearchIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 import { AccountMenu } from "@/components/account-menu";
 import { Logo } from "@/components/logo";
@@ -47,6 +47,13 @@ export function HeaderNav({ destinations, search }: Props) {
   // Only animate after the visitor does something, not while the page loads.
   const [animated, setAnimated] = useState(false);
 
+  // The large search bar and the small button take each other's place. When the one with the
+  // keyboard's focus goes away, the other one gets it. Otherwise the Tab key would start again
+  // at the top of the page.
+  const bar = useRef<HTMLDivElement>(null);
+  const smallButton = useRef<HTMLButtonElement>(null);
+  const givesFocusBack = useRef(false);
+
   // At the top of the page the search bar is large. After scrolling it
   // shrinks into a small button, and clicking that makes it large again.
   useEffect(() => {
@@ -55,6 +62,7 @@ export function HeaderNav({ destinations, search }: Props) {
       setScrolled(ownSearch ? ownSearch.getBoundingClientRect().bottom < headerHeight : window.scrollY > 24);
     }
     function onScroll() {
+      givesFocusBack.current = bar.current?.contains(document.activeElement) ?? false;
       update();
       setOpened(false);
       setAnimated(true);
@@ -67,6 +75,11 @@ export function HeaderNav({ destinations, search }: Props) {
   const showsTabs = opened || (hasTabs && !scrolled);
   const showsBar = opened || (showsTabs && !hasHero);
   const searchKey = getSearchUrl(search);
+
+  useEffect(() => {
+    if (!showsTabs && givesFocusBack.current) smallButton.current?.focus({ preventScroll: true });
+    givesFocusBack.current = false;
+  }, [showsTabs]);
 
   return (
     <>
@@ -130,6 +143,7 @@ export function HeaderNav({ destinations, search }: Props) {
               </nav>
             ) : (
               <button
+                ref={smallButton}
                 type="button"
                 onClick={() => {
                   setOpened(true);
@@ -162,13 +176,18 @@ export function HeaderNav({ destinations, search }: Props) {
           </div>
 
           {showsBar && (
-            <div className={cn("pt-1.5 pb-8", animated && "search-grow")}>
+            <div ref={bar} className={cn("pt-1.5 pb-8", animated && "search-grow")}>
               <SearchBar
                 key={searchKey}
                 initial={search}
                 type={tab.type}
                 destinations={destinations}
+                startsOpen={opened}
                 onDone={() => setOpened(false)}
+                onEscape={() => {
+                  givesFocusBack.current = true;
+                  setOpened(false);
+                }}
               />
             </div>
           )}

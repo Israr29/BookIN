@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { connection } from "next/server";
 import { cache } from "react";
 
@@ -16,6 +17,7 @@ export const getAccount = cache(async (): Promise<Account> => {
   await connection(); // waits for a real visit, so this is never built ahead of time
   const loggedOut: Account = {
     user: null,
+    owner: "guest",
     wishlists: [],
     isLoginReady,
     hasGoogle: process.env.GOOGLE_LOGIN === "on",
@@ -29,6 +31,7 @@ export const getAccount = cache(async (): Promise<Account> => {
   return {
     ...loggedOut,
     user: { name: getName(user.user_metadata, email), email },
+    owner: createHash("sha256").update(user.id).digest("base64url").slice(0, 16),
     wishlists: await getWishlists(supabase),
   };
 });

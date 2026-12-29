@@ -12,6 +12,8 @@ const videos = {
 };
 
 const longestWait = 3500; // a slow connection skips the intro
+const longestStop = 1500; // so does one that stops halfway
+const longestIntro = 9000; // whatever happens, the page is free again after this time
 const fadeTime = 280;
 const zoomTime = 1700;
 
@@ -56,9 +58,18 @@ export function Intro() {
     player.src = film.current.src;
     // Some phones don't start videos by themselves, for example to save the battery.
     player.play().catch((error: Error) => error.name !== "AbortError" && onFinish());
-    const timer = setTimeout(() => {
-      if (player.currentTime === 0) onFinish();
-    }, longestWait);
+    // Looks a few times a second if the video still moves. The page can't scroll until the
+    // intro ends, so a video that hangs must never keep it.
+    let lastTime = 0;
+    let movedAt = performance.now();
+    const watch = setInterval(() => {
+      const now = performance.now();
+      if (player.currentTime !== lastTime || stopLanding.current) {
+        lastTime = player.currentTime;
+        movedAt = now;
+      } else if (now - movedAt > (lastTime === 0 ? longestWait : longestStop)) onFinish();
+    }, 250);
+    const timer = setTimeout(onFinish, longestIntro);
 
     const stop = new AbortController();
     stopHolding.current = () => stop.abort();
@@ -75,6 +86,7 @@ export function Intro() {
       options,
     );
     return () => {
+      clearInterval(watch);
       clearTimeout(timer);
       stop.abort();
     };

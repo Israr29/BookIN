@@ -7,7 +7,7 @@ const isHttps = process.env.SITE_URL?.startsWith("https://");
 // script ever got in, it could not send data to another website.
 const contentRules = [
   "default-src 'self'",
-  // analytics.ahrefs.com counts the visits, see app/layout.tsx.
+  // analytics.ahrefs.com counts the visits, see components/visit-counter.tsx.
   `script-src 'self' 'unsafe-inline' https://analytics.ahrefs.com${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data: https://images.unsplash.com",
@@ -38,7 +38,7 @@ const nextConfig: NextConfig = {
     { source: "/(.*)", headers: securityHeaders },
     // Browsers keep these for a month, so a changed file needs a new name.
     {
-      source: "/:folder(icons|intro|welcome|sounds)/:file*",
+      source: "/:folder(icons|intro|welcome|sounds|lost)/:file*",
       headers: [{ key: "Cache-Control", value: "public, max-age=2592000" }],
     },
   ],

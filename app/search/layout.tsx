@@ -4,6 +4,7 @@ import { CompareBar } from "@/components/compare-bar";
 import { FilterChips, FilterSidebar } from "@/components/search-filters";
 import { SearchMap } from "@/components/search-map";
 import { SearchMapState } from "@/components/search-map-state";
+import { BehindMap, SearchResultsArea } from "@/components/search-results-area";
 
 // The filters and the map stay on screen while the list between them changes.
 // Computers get all three side by side, tablets the list and the map, phones one at a time.
@@ -25,7 +26,11 @@ export default function SearchLayout({ children }: LayoutProps<"/search">) {
               <FilterChips />
             </Suspense>
           </div>
-          <div className="px-5 pt-5 pb-24 md:px-6 md:pb-16 xl:pt-6">{children}</div>
+          <BehindMap>
+            <div className="px-5 pt-5 pb-24 md:px-6 md:pb-16 xl:pt-6">
+              <SearchResultsArea>{children}</SearchResultsArea>
+            </div>
+          </BehindMap>
           <Suspense>
             <CompareBar />
           </Suspense>

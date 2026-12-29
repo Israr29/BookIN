@@ -41,6 +41,16 @@ $$;
 -- When the receipt and the cancellation were emailed. Empty means not sent yet.
 alter table public.bookings add column if not exists receipt_sent_at timestamptz;
 alter table public.bookings add column if not exists cancel_sent_at timestamptz;
+-- When our server started to send them. If it stops halfway, another try may start after 10
+-- minutes (see lib/send-receipt.ts).
+alter table public.bookings add column if not exists receipt_started_at timestamptz;
+alter table public.bookings add column if not exists cancel_started_at timestamptz;
+
+-- When the payment was confirmed, and how the place looked when it was booked. Receipts use
+-- these, so they stay the same when a home or hotel changes later. Empty for bookings from
+-- before these columns.
+alter table public.bookings add column if not exists paid_at timestamptz;
+alter table public.bookings add column if not exists booked_place jsonb;
 
 -- The discount code a guest used, and how many dollars it took off.
 alter table public.bookings add column if not exists discount_code text;
@@ -48,6 +58,7 @@ alter table public.bookings add column if not exists discount int not null defau
 
 create index if not exists bookings_user_id_idx on public.bookings (user_id, first_night);
 create index if not exists bookings_listing_id_idx on public.bookings (listing_id);
+create index if not exists bookings_created_at_idx on public.bookings (created_at, id); -- for the daily check
 
 alter table public.booked_dates drop constraint if exists booked_dates_booking_id_fkey;
 alter table public.booked_dates add constraint booked_dates_booking_id_fkey
@@ -59,7 +70,8 @@ alter table public.booked_dates add constraint booked_dates_booking_id_fkey
 alter table public.bookings enable row level security;
 revoke all on public.bookings from public, anon, authenticated, service_role;
 grant select on public.bookings to authenticated, service_role;
-grant update (safepay_tracker, refunded_at, receipt_sent_at, cancel_sent_at) on public.bookings to service_role;
+grant update (safepay_tracker, refunded_at, receipt_sent_at, cancel_sent_at, receipt_started_at, cancel_started_at)
+  on public.bookings to service_role;
 
 drop policy if exists "People see their own bookings" on public.bookings;
 create policy "People see their own bookings" on public.bookings
@@ -140,6 +152,18 @@ begin
 end;
 $$;
 
+-- The first day that someone can still check in at a place: today, over there. We only know
+-- where the place is on the map, so this uses the sun: 15 degrees are one hour. Clocks can
+-- differ from the sun by a few hours, so it allows 3 hours extra. It may let someone book a
+-- little late, but it never refuses a day that hasn't ended yet.
+create or replace function public.get_first_day(place_longitude double precision, moment timestamptz default now())
+returns date
+language sql immutable
+set search_path = ''
+as $$
+  select ((moment at time zone 'utc') + (place_longitude / 15 - 3) * interval '1 hour')::date;
+$$;
+
 -- Checks everything, works out the price and holds the dates while the guest pays.
 -- An earlier version had no "wanted_code".
 drop function if exists public.create_booking(uuid, text, text, date, date, int, int, int);
@@ -163,8 +187,7 @@ declare
   room public.rooms;
   booking public.bookings;
   offer public.discounts;
-  -- The website's server runs on UTC. It can still be yesterday for the guest.
-  today constant date := (now() at time zone 'utc')::date - 1;
+  today date;
 begin
   -- One booking at a time for each guest. Without this, many tries in the same second
   -- could pass the limit of 3 below.
@@ -174,8 +197,9 @@ begin
   if not found then
     raise exception 'no such place' using errcode = 'BK001';
   end if;
+  today := public.get_first_day(place.longitude);
   if from_day is null or to_day is null or from_day < today or to_day <= from_day
-    or to_day - from_day > 90 or from_day > today + 730 then
+    or to_day - from_day > 90 or from_day > today + 731 then
     raise exception 'wrong dates' using errcode = 'BK002';
   end if;
 
@@ -222,11 +246,15 @@ begin
 
   insert into public.bookings (
     user_id, listing_id, room_id, first_night, checkout_day, adults, children, infants,
-    price_per_night, cleaning_fee, discount_code, discount, total
+    price_per_night, cleaning_fee, discount_code, discount, total, booked_place
   )
   select
     guest_id, place.id, room.id, from_day, to_day, adult_count, child_count, infant_count,
-    night, cleaning, offer.code, off, night * nights - off + cleaning
+    night, cleaning, offer.code, off, night * nights - off + cleaning,
+    jsonb_build_object(
+      'type', place.type, 'title', place.title, 'city', place.city, 'country', place.country,
+      'propertyType', place.property_type, 'photo', place.photos -> 0, 'room', room.name
+    )
   from (
     select coalesce(room.price_per_night, place.price_per_night) as night,
       coalesce(place.cleaning_fee, 0) as cleaning, to_day - from_day as nights
@@ -288,7 +316,8 @@ begin
   set
     status = case when is_held then 'confirmed' else 'cancelled' end,
     cancelled_at = case when is_held then null else now() end,
-    safepay_charge = charge_id
+    safepay_charge = charge_id,
+    paid_at = now()
   where id = booking.id
   returning * into booking;
   return booking;
@@ -332,9 +361,9 @@ begin
 end;
 $$;
 
-revoke all on function public.check_discount, public.create_booking, public.confirm_booking, public.release_booking, public.cancel_booking
+revoke all on function public.get_first_day, public.check_discount, public.create_booking, public.confirm_booking, public.release_booking, public.cancel_booking
   from public, anon, authenticated;
-grant execute on function public.check_discount, public.create_booking, public.confirm_booking, public.release_booking, public.cancel_booking
+grant execute on function public.get_first_day, public.check_discount, public.create_booking, public.confirm_booking, public.release_booking, public.cancel_booking
   to service_role;
 
 revoke all on function public.get_offer from public;

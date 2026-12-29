@@ -55,7 +55,7 @@ export async function ListingReviews({ listing }: { listing: Listing }) {
         ))}
       </ul>
       <p className="mt-8 text-sm text-muted-foreground">
-        Showing {reviews.length} of {listing.reviewCount} reviews
+        These {reviews.length} reviews are examples written for this project. The number of reviews and the rating are made up too.
       </p>
     </>
   );

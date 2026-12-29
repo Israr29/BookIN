@@ -99,13 +99,11 @@ async function Results({ searchParams }: Pick<PageProps<"/search">, "searchParam
     );
   }
 
+  const summary = `${total} ${total === 1 ? one : many}${search.where && ` in ${search.where}`}`;
   return (
     <>
-      <PutOnMap pins={pins} />
-      <h1 className="mb-5 text-lg font-semibold xl:text-xl">
-        {total} {total === 1 ? one : many}
-        {search.where && ` in ${search.where}`}
-      </h1>
+      <PutOnMap pins={pins} summary={summary} />
+      <h1 className="mb-5 text-lg font-semibold xl:text-xl">{summary}</h1>
       <ul>
         {listings.map((listing, index) => (
           <SearchRow key={listing.id} id={listing.id}>
@@ -123,7 +121,7 @@ type NoResultsProps = { pins?: Pin[]; title: string; text: string; href: string;
 function NoResults({ pins = [], title, text, href, button }: NoResultsProps) {
   return (
     <div className="max-w-md py-6">
-      <PutOnMap pins={pins} />
+      <PutOnMap pins={pins} summary={`${title}. ${text}`} />
       <h1 className="text-xl font-semibold">{title}</h1>
       <p className="mt-2 text-muted-foreground">{text}</p>
       <Link href={href} className={buttonVariants({ size: "xl", className: "mt-6" })}>

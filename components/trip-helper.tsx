@@ -1,7 +1,7 @@
 "use client";
 
 import { House, MessageSquareText, X, type LucideIcon } from "lucide-react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, useTransition } from "react";
 
 import { useAccount } from "@/components/account-provider";
@@ -10,7 +10,7 @@ import { HelperHome, HelperMessages } from "@/components/helper-home";
 import { HelperLogo } from "@/components/helper-logo";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { askHelper, getMoreMatches, searchWithout, type ChatSoFar, type HelperReply } from "@/lib/helper-actions";
-import { addMessage, changeReply, deleteChat, getChats, getNoChats, watchChats, type Message } from "@/lib/helper-chats";
+import { addMessage, changeReply, deleteAllChats, deleteChat, getChats, getNoChats, watchChats, type Message } from "@/lib/helper-chats";
 import { playMessageSound } from "@/lib/message-sound";
 import { isIntroOn, watchIntro } from "@/lib/intro";
 import { watchCloseGreeting, watchQuestions } from "@/lib/ask-helper";
@@ -57,10 +57,41 @@ function useIsInTheWay(pathname: string) {
 // list of chats, and one chat. It lives in the layout, so everything is still there
 // after a guest looks at a home.
 export function TripHelper() {
-  return useAccount().hasAI ? <HelperWindow /> : null;
+  const { hasAI, owner } = useAccount();
+  useOwnerInOtherTabs(owner);
+  // "key" starts again with an empty window when someone else logs in.
+  return hasAI ? <HelperWindow key={owner} owner={owner} /> : null;
 }
 
-function HelperWindow() {
+const ownerKey = "bookin-owner";
+
+// Someone logged in or out in this tab. The other tabs hear it and load the new account, so
+// they don't keep showing the chats of the one before.
+function useOwnerInOtherTabs(owner: string) {
+  const router = useRouter();
+  const last = useRef(owner);
+  useEffect(() => {
+    if (last.current !== owner) {
+      last.current = owner;
+      try {
+        localStorage.setItem(ownerKey, owner);
+      } catch {
+        // The storage is blocked. Then other tabs change at their next refresh.
+      }
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === ownerKey && event.newValue !== owner) router.refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [owner, router]);
+}
+
+// Only on pages where people look around. On a home or hotel the messages would cover the
+// price and the dates, and nothing should come in front of a payment or a form.
+const greetingPages = ["/", "/homes", "/hotels", "/search"];
+
+function HelperWindow({ owner }: { owner: string }) {
   const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
   const [screen, setScreen] = useState<Screen>("home");
@@ -69,23 +100,30 @@ function HelperWindow() {
   const [now, setNow] = useState(0); // for "5m" and "3h" in the lists
   const [greetingCount, setGreetingCount] = useState(0); // how many greetings are showing
   const [isBusy, startTransition] = useTransition();
-  const chats = useSyncExternalStore(watchChats, getChats, getNoChats);
+  const chats = useSyncExternalStore(watchChats, () => getChats(owner), getNoChats);
   const messages = chats.find((chat) => chat.id === chatId)?.messages ?? [];
 
-  // Says hello every time the website opens or refreshes, after the welcome card is
+  // Says hello once when the website opens or refreshes, after the welcome card is
   // closed. Going from page to page doesn't repeat it.
   const isWelcome = useSyncExternalStore(watchWelcome, isWelcomeOpen, () => false);
   const isIntro = useSyncExternalStore(watchIntro, isIntroOn, () => false);
   const isWaiting = isWelcome || isIntro;
   const saidHello = useRef(false);
   const isInTheWay = useIsInTheWay(pathname);
+  const canGreet = greetingPages.includes(pathname);
+  if (!canGreet && greetingCount > 0) setGreetingCount(0);
   const isGreeting = greetingCount > 0 && !isWaiting && !isInTheWay;
   const greetingTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => {
-    if (isWaiting || saidHello.current) return;
-    greetingTimers.current = greetings.map(({ after }, index) => setTimeout(() => setGreetingCount(index + 1), after));
+    if (isWaiting || !canGreet || saidHello.current) return;
+    greetingTimers.current = greetings.map(({ after }, index) =>
+      setTimeout(() => {
+        saidHello.current = true;
+        setGreetingCount(index + 1);
+      }, after),
+    );
     return () => greetingTimers.current.forEach(clearTimeout);
-  }, [isWaiting]);
+  }, [isWaiting, canGreet]);
 
   // Browsers don't allow sound before the first click or key press on a page. Then the
   // sound waits for that, as long as the greeting is still there.
@@ -148,13 +186,13 @@ function HelperWindow() {
   // Shows the guest's message, then the answer.
   function run(id: string, guest: string, getReply: () => Promise<HelperReply>) {
     if (isBusy) return;
-    addMessage(id, { guest });
+    addMessage(owner, id, { guest });
     startTransition(async () => {
       try {
-        addMessage(id, { reply: await getReply() });
+        addMessage(owner, id, { reply: await getReply() });
         playMessageSound();
       } catch {
-        addMessage(id, { reply: { ...noReply, text: "I couldn't reach BookIN. Check your internet and try again." } });
+        addMessage(owner, id, { reply: { ...noReply, text: "I couldn't reach BookIN. Check your internet and try again.", canRetry: true } });
       }
     });
   }
@@ -163,18 +201,27 @@ function HelperWindow() {
     run(id, sentence, () => askHelper(sentence, readChat(before)));
   }
 
+  // The same message once more, without the answer that failed.
+  function retry() {
+    const index = messages.findLastIndex((message) => "guest" in message);
+    const message = messages[index];
+    if (message && "guest" in message) send(chatId, messages.slice(0, index), message.guest);
+  }
+
   // Adds the next places to the list that is already there.
   function showMore(messageId: number, reply: HelperReply) {
     const { wishes, matches } = reply;
     if (!wishes || isBusy) return;
     startTransition(async () => {
       const next = await getMoreMatches(wishes, matches.length).catch(() => []);
-      if (next.length) changeReply(chatId, messageId, { ...reply, matches: [...matches, ...next] });
+      if (next.length) changeReply(owner, chatId, messageId, { ...reply, matches: [...matches, ...next] });
     });
   }
 
   // Checkout has no bar at the bottom on phones, and nothing should cover the pay button.
   const isCheckout = pathname.startsWith("/book/");
+  // A home or hotel keeps its price bar at the bottom on tablets too (booking-bar.tsx).
+  const isPlace = /^\/(homes|hotels)\/./.test(pathname);
   const lists = { chats, now, onOpen: openChat, onNew: startChat };
 
   return (
@@ -182,14 +229,15 @@ function HelperWindow() {
       {/* The messages stand on top of the button in one stack, so they can never cover each other. */}
       <div
         className={cn(
-          "pointer-events-none fixed right-5 z-30 flex w-[min(17rem,calc(100vw-2.5rem))] flex-col items-end gap-3 md:right-6 md:bottom-6",
+          "pointer-events-none fixed right-5 z-30 flex w-[min(17rem,calc(100vw-2.5rem))] flex-col items-end gap-3 md:right-6",
+          isPlace ? "lg:bottom-6" : "md:bottom-6",
           isCheckout
             ? "bottom-[calc(1.25rem+env(safe-area-inset-bottom))]"
             : "bottom-[calc(5.5rem+env(safe-area-inset-bottom))]",
         )}
       >
         <div role="status" className="w-full">
-          {isGreeting && !isOpen && !isCheckout && (
+          {isGreeting && !isOpen && (
             <div data-greeting className="flex flex-col items-end gap-2 [@media(max-height:32rem)]:flex-row-reverse [@media(max-height:32rem)]:items-center">
               <button
                 type="button"
@@ -242,13 +290,14 @@ function HelperWindow() {
             isBusy={isBusy}
             onBack={() => show(backTo)}
             onSend={(sentence) => send(chatId, messages, sentence)}
+            onRetry={retry}
             onChange={(label, wishes) => run(chatId, label, () => searchWithout(wishes, label, readChat(messages).lines))}
             onMore={showMore}
             onOpenPlace={() => changeOpen(false)}
           />
         ) : (
           <>
-            {screen === "home" ? <HelperHome {...lists} /> : <HelperMessages {...lists} onDelete={deleteChat} />}
+            {screen === "home" ? <HelperHome {...lists} /> : <HelperMessages {...lists} onDelete={(id) => deleteChat(owner, id)} onDeleteAll={() => deleteAllChats(owner)} isGuest={owner === "guest"} />}
             <nav
               aria-label="Trip helper"
               className="flex border-t bg-background pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_12px_rgba(0,0,0,0.04)]"

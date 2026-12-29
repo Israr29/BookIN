@@ -4,7 +4,7 @@ import { Search as SearchIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { WhenPanel, WherePanel, WhoPanel } from "@/components/search-panels";
+import { useWhere, WhenPanel, WherePanel, WhoPanel } from "@/components/search-panels";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { Destination } from "@/lib/listings";
@@ -28,6 +28,15 @@ export function MobileSearch({
   const [search, setSearch] = useState(initial);
 
   const change = (changes: Partial<Search>) => setSearch((old) => ({ ...old, ...changes }));
+  const where = useWhere({
+    search,
+    destinations,
+    onChange: (where) => change({ where }),
+    onPick: (city) => {
+      change({ where: city });
+      setSection("when");
+    },
+  });
   const summary = [initial.where, formatDates(initial), formatGuests(initial)]
     .filter(Boolean)
     .join(" · ");
@@ -64,25 +73,15 @@ export function MobileSearch({
         <div className="flex-1 space-y-3 overflow-y-auto px-3 pb-4">
           {section === "where" ? (
             <div className={openBox}>
-              <label htmlFor="mobile-where" className="text-xl font-semibold">
+              {/* The text box has its own name for screen readers, so they don't hear it twice. */}
+              <p className="text-xl font-semibold" aria-hidden>
                 Where to?
-              </label>
+              </p>
               <input
-                id="mobile-where"
-                value={search.where}
-                autoComplete="off"
-                placeholder="Search destinations"
-                onChange={(event) => change({ where: event.target.value })}
+                {...where.input}
                 className="my-3 h-13 w-full rounded-xl border border-input px-4 text-base outline-none focus:border-foreground"
               />
-              <WherePanel
-                search={search}
-                destinations={destinations}
-                onPick={(city) => {
-                  change({ where: city });
-                  setSection("when");
-                }}
-              />
+              <WherePanel {...where.panel} />
             </div>
           ) : (
             closedRow("where", "Where", search.where || "Anywhere")

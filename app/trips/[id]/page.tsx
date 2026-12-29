@@ -11,9 +11,9 @@ import { LoginPrompt } from "@/components/login-prompt";
 import { buttonVariants } from "@/components/ui/button";
 import { getAccount } from "@/lib/account";
 import { getCancelDay } from "@/lib/booking";
-import { getCheckoutUrl, getListingUrl, getPhotoUrl, getShortName, getStayTimes, money } from "@/lib/listings";
+import { getCheckoutUrl, getListingUrl, getPhotoUrl, getStayTimes, money } from "@/lib/listings";
 import { getPlacesById } from "@/lib/places";
-import { getBookingNumber } from "@/lib/receipt";
+import { getBookedPlace, getBookingNumber } from "@/lib/receipt";
 import { countNights, emptySearch, formatDates, formatDay, formatGuests, getTripQuery } from "@/lib/search";
 import { isEmailReady } from "@/lib/send-receipt";
 import { getTrip } from "@/lib/trips";
@@ -45,7 +45,7 @@ async function TripDetails({ params, searchParams }: Props) {
   const today = new Date().toISOString().slice(0, 10);
   const search = { ...emptySearch, ...trip };
   const nights = countNights(search);
-  const room = listing.type === "hotel" ? listing.rooms.find((item) => item.id === trip.roomId) : undefined;
+  const booked = getBookedPlace(trip, listing);
   const cancelDay = getCancelDay(trip.from, today);
   const isPast = trip.to < today;
 
@@ -53,19 +53,19 @@ async function TripDetails({ params, searchParams }: Props) {
   // yet if they paid, so we never ask them to pay again here.
   const isChecking = trip.status !== "confirmed" && trip.status !== "cancelled" && (trip.isUnsure || (query.paid && trip.status === "pending"));
 
-  let title = `Your trip to ${listing.city}`;
+  let title = `Your trip to ${booked.city}`;
   let text = "";
   if (trip.status === "confirmed") {
     if (query.paid) {
-      title = "Your trip is booked";
-      text = `Thank you, your payment went through. Have a great time in ${listing.city}!`;
+      title = "Your practice trip is booked";
+      text = `Thank you, your test payment went through. No real money moved, and nobody is expecting you in ${booked.city}.`;
       if (isEmailReady) text += ` We're sending your receipt to ${user.email}.`;
     }
   } else if (trip.status === "cancelled") {
     title = "This trip is cancelled";
     text = trip.refundedAt
-      ? `We sent ${money(trip.total)} back to your card. Banks often need 5 to 10 days to show it.`
-      : `We are sending ${money(trip.total)} back to your card. This can take until tomorrow. Open this page again to check.`;
+      ? `The test payment of ${money(trip.total)} was sent back. No real money moved, so nothing shows up at your bank.`
+      : `The test payment of ${money(trip.total)} is on its way back. This can take until tomorrow. Open this page again to check.`;
   } else if (isChecking) {
     title = "We're checking your payment";
     text = "We haven't heard from Safepay yet, so this trip isn't booked yet. Please don't pay again. Wait a minute, then check again.";
@@ -82,7 +82,7 @@ async function TripDetails({ params, searchParams }: Props) {
     { label: "Check-in", value: `${formatDay(trip.from)}, after ${times.checkIn}` },
     { label: "Checkout", value: `${formatDay(trip.to)}, before ${times.checkOut}` },
     { label: "Guests", value: formatGuests(search) },
-    ...(room ? [{ label: "Room", value: room.name }] : []),
+    ...(booked.room ? [{ label: "Room", value: booked.room }] : []),
     { label: "Booking number", value: getBookingNumber(trip) },
   ];
 
@@ -91,7 +91,10 @@ async function TripDetails({ params, searchParams }: Props) {
       <Link href="/trips" className="inline-flex items-center gap-1 text-sm font-medium hover:underline">
         <ChevronLeft className="size-4" aria-hidden /> Trips
       </Link>
-      <h1 className="mt-4 text-[1.75rem] font-semibold tracking-tight md:text-[2rem]">{title}</h1>
+      <p className="mt-4 w-fit rounded-full border border-[#e8c766] bg-[#fff4d6] px-3 py-1 text-[0.8125rem] font-semibold">
+        Test booking
+      </p>
+      <h1 className="mt-3 text-[1.75rem] font-semibold tracking-tight md:text-[2rem]">{title}</h1>
       {text && <p className="mt-2 text-lg text-muted-foreground">{text}</p>}
 
       <div className="mt-8 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-16">
@@ -101,16 +104,16 @@ async function TripDetails({ params, searchParams }: Props) {
             className="relative block aspect-[16/9] overflow-hidden rounded-3xl bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <Image
-              src={getPhotoUrl(listing.photos[0])}
-              alt={listing.photos[0].alt}
+              src={getPhotoUrl(booked.photo)}
+              alt={booked.photo.alt}
               fill
               sizes="(min-width: 1024px) 600px, 100vw"
               className="object-cover"
             />
           </Link>
-          <h2 className="mt-5 text-xl font-semibold">{getShortName(listing)}</h2>
+          <h2 className="mt-5 text-xl font-semibold">{booked.place}</h2>
           <p className="text-muted-foreground">
-            {listing.city}, {listing.country} · {formatDates(search)}
+            {booked.location} · {formatDates(search)}
           </p>
           <dl className="mt-6 divide-y border-y">
             {facts.map(({ label, value }) => (

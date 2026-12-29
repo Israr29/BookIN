@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createContext, useContext, useEffect, useOptimistic, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useOptimistic, useState, useTransition, type ReactNode, type TransitionStartFunction } from "react";
 
 import type { PickedPlace } from "@/lib/compare";
 import type { Pin } from "@/lib/listings";
@@ -12,6 +12,10 @@ import { getSearchUrl, readSearch, type Search } from "@/lib/search";
 type State = {
   pins: Pin[] | null; // null until the first list has loaded
   setPins: (pins: Pin[]) => void;
+  summary: string; // such as "3 places in Karachi"
+  setSummary: (summary: string) => void;
+  isLoading: boolean; // a filter changed and the new list isn't here yet
+  startLoading: TransitionStartFunction;
   activeId: string; // the place under the mouse, in the list or on the map
   setActiveId: (id: string) => void;
   draftPrice: number | null; // while someone drags the price slider
@@ -26,6 +30,8 @@ const StateContext = createContext<State | null>(null);
 
 export function SearchMapState({ children }: { children: ReactNode }) {
   const [pins, setPins] = useState<Pin[] | null>(null);
+  const [summary, setSummary] = useState("");
+  const [isLoading, startLoading] = useTransition();
   const [activeId, setActiveId] = useState("");
   const [draftPrice, setDraftPrice] = useState<number | null>(null);
   const [isMapOpen, setIsMapOpen] = useState(false);
@@ -35,6 +41,10 @@ export function SearchMapState({ children }: { children: ReactNode }) {
       value={{
         pins,
         setPins,
+        summary,
+        setSummary,
+        isLoading,
+        startLoading,
         activeId,
         setActiveId,
         draftPrice,
@@ -56,10 +66,13 @@ export function useSearchMap() {
   return state;
 }
 
-// The page gives the map its places through this. It shows nothing itself.
-export function PutOnMap({ pins }: { pins: Pin[] }) {
-  const { setPins } = useSearchMap();
-  useEffect(() => setPins(pins), [pins, setPins]);
+// The page gives the map its places, and screen readers their summary, through this. It shows nothing itself.
+export function PutOnMap({ pins, summary }: { pins: Pin[]; summary: string }) {
+  const { setPins, setSummary } = useSearchMap();
+  useEffect(() => {
+    setPins(pins);
+    setSummary(summary);
+  }, [pins, summary, setPins, setSummary]);
   return null;
 }
 
@@ -68,14 +81,13 @@ export function useFilters() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const { setDraftPrice } = useSearchMap();
-  const [isLoading, startTransition] = useTransition();
+  const { setDraftPrice, startLoading } = useSearchMap();
   // Shows a new choice right away, before the new list is there.
   const [search, setSearch] = useOptimistic(readSearch((key) => params.get(key)));
 
   function change(changes: Partial<Search>) {
     const next = { ...search, ...changes };
-    startTransition(() => {
+    startLoading(() => {
       setSearch(next);
       setDraftPrice(null);
       if (pathname === "/search") router.replace(getSearchUrl(next), { scroll: false });
@@ -83,5 +95,5 @@ export function useFilters() {
     window.scrollTo({ top: 0 });
   }
 
-  return { search, change, isLoading };
+  return { search, change };
 }

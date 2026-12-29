@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
 
-import { getAmenityRows, readVerdict } from "../lib/compare.ts";
+// Node doesn't know that "@/" means this project's folder, so we tell it.
+registerHooks({
+  resolve: (name, context, next) =>
+    next(name.startsWith("@/") ? new URL(`../${name.slice(2)}.ts`, import.meta.url).href : name, context),
+});
+const { firstAmenities, getAmenityRows, getAskedFacts, readVerdict } = await import("../lib/compare.ts");
 
 const places = [
   { id: "lake", mostGuests: 6, amenities: ["Wifi", "Kitchen", "Fireplace"] },
@@ -23,7 +29,43 @@ test("reads the AI's choice", () => {
     bestId: "valley",
     notes: { lake: "About lake.", valley: "About valley.", hill: "About hill." },
     wanted: ["Pets allowed"],
+    asked: [],
   });
+});
+
+test("the first rows show something of every place, in any order", () => {
+  const naran = ["Wifi", "Kitchen", "Wood stove", "Mountain view", "Heating", "Fireplace", "Washer", "Hiking trails", "Pets allowed"];
+  const butte = ["Wifi", "Kitchen", "Wood stove", "Mountain view", "Heating", "Fireplace", "Washer", "Hiking trails", "Pets allowed"];
+  const villa = ["Wifi", "Kitchen", "Pool", "Air conditioning", "Garden"];
+  const orders = [[naran, butte, villa], [naran, villa, butte], [butte, naran, villa], [butte, villa, naran], [villa, naran, butte], [villa, butte, naran]];
+  for (const order of orders) {
+    const rows = getAmenityRows(order.map((amenities) => ({ amenities })));
+    assert.equal(rows.length, 12); // none is lost
+    const first = rows.slice(0, firstAmenities).map((row) => row.name);
+    for (const name of ["Pool", "Air conditioning", "Garden"]) assert.ok(first.includes(name), `${name} in ${first}`);
+    assert.deepEqual(rows.slice(-2).map((row) => row.name).sort(), ["Kitchen", "Wifi"]); // the same everywhere
+  }
+  const wanted = getAmenityRows([naran, butte, villa].map((amenities) => ({ amenities })), ["Pool", "Wifi"]);
+  assert.deepEqual(wanted.slice(0, 2).map((row) => row.name).sort(), ["Pool", "Wifi"]);
+  assert.equal(getAmenityRows([{ amenities: villa }]).length, 5); // after two were removed
+});
+
+test("prices and other facts next to the AI's text come from our data", () => {
+  const place = { perNight: 245, nights: 2, total: 530, rating: 4.9, guests: 8, isFree: true };
+  assert.deepEqual(getAskedFacts(place, ["guests", "price"]), ["$245 a night", "Room for 8 guests"]);
+  assert.deepEqual(getAskedFacts(place, ["total", "rating", "dates"]), ["$530 for 2 nights", "Rated 4.90", "Free on your dates"]);
+  assert.deepEqual(getAskedFacts({ ...place, nights: 0 }, ["price", "total"]), ["$245 a night"]);
+  assert.deepEqual(getAskedFacts(place, []), []);
+  const verdict = readVerdict({ best: "lake", notes, wanted: [], asked: ["price", "secret"] }, places, 0);
+  assert.deepEqual(verdict.asked, ["price"]);
+});
+
+test("a taken place is not the best one while a free one has room", () => {
+  const read = (best, free) => readVerdict({ best, notes, wanted: [] }, places.map((place) => ({ ...place, freeOnTheirDates: free.includes(place.id) })), 4);
+  assert.equal(read("lake", ["valley"]), null);
+  assert.equal(read("valley", ["valley"]).bestId, "valley");
+  assert.equal(read("lake", ["hill"]).bestId, "lake"); // the free one is too small
+  assert.equal(read("lake", []).bestId, "lake");
 });
 
 test("the best place always has room for everyone", () => {

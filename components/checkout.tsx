@@ -3,6 +3,7 @@
 import { ChevronLeft, Star } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
 import { BookingProblem, PriceDetails } from "@/components/booking-parts";
@@ -49,6 +50,8 @@ export function Checkout({ listing, offer, isLoggedIn, isReady }: Props) {
         <h1 className="text-[1.75rem] font-semibold tracking-tight md:text-[2rem]">Confirm and pay</h1>
       </div>
 
+      <LeftPayment />
+
       <div className="mt-8 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_26rem] lg:gap-20">
         <TripSummary booking={booking} discount={canPay ? discount : null} />
 
@@ -83,6 +86,32 @@ export function Checkout({ listing, offer, isLoggedIn, isReady }: Props) {
           )}
         </section>
       </div>
+    </div>
+  );
+}
+
+// Says what happened when a guest comes back from Safepay without paying. The address gets
+// "left" from app/book/back/[trip]/route.ts, after that asked Safepay. It goes away when the
+// guest changes something.
+function LeftPayment() {
+  const left = useSearchParams().get("left");
+  if (left !== "yes" && left !== "unsure") return null;
+  return (
+    <div role="status" className="mt-6 rounded-2xl border bg-muted p-5">
+      <p className="font-semibold">{left === "yes" ? "You left the payment page" : "We couldn't check your payment"}</p>
+      <p className="mt-1 text-[0.9375rem]">
+        {left === "yes" ? (
+          "Nothing was paid and nothing is booked. We let go of the dates, so someone else can take them. You can pay again below."
+        ) : (
+          <>
+            Safepay didn&apos;t answer, so we don&apos;t know yet if you paid. Please look in{" "}
+            <Link href="/trips" className="font-medium underline underline-offset-2">
+              Trips
+            </Link>{" "}
+            before you pay again.
+          </>
+        )}
+      </p>
     </div>
   );
 }

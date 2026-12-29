@@ -20,13 +20,14 @@ type Props = {
   isBusy: boolean;
   onBack: () => void;
   onSend: (sentence: string) => void;
+  onRetry: () => void; // sends the last message again
   onChange: (label: string, wishes: Wishes) => void;
   onMore: (messageId: number, reply: HelperReply) => void;
   onOpenPlace: () => void;
 };
 
 // One conversation with the trip helper.
-export function HelperChat({ messages, isBusy, onBack, onSend, onChange, onMore, onOpenPlace }: Props) {
+export function HelperChat({ messages, isBusy, onBack, onSend, onRetry, onChange, onMore, onOpenPlace }: Props) {
   const [text, setText] = useState("");
   const muted = useSyncExternalStore(watchMuted, isMuted, () => false);
   const newest = useRef<HTMLLIElement>(null);
@@ -104,12 +105,17 @@ export function HelperChat({ messages, isBusy, onBack, onSend, onChange, onMore,
                 onMore={() => onMore(message.id, message.reply)}
                 onOpenPlace={onOpenPlace}
               />
+              {message.reply.canRetry && !isBusy && index === messages.length - 1 && (
+                <button type="button" onClick={onRetry} className={`${pillClass} mt-3 font-medium`}>
+                  Try again
+                </button>
+              )}
             </li>
           ),
         )}
         {isBusy && newestGuest === messages.length - 1 && (
           <li className={helperBubble}>
-            <span className="sr-only">One moment…</span>
+            <SlowNote />
             <span className="flex h-5 items-center gap-1.5" aria-hidden>
               {[0, 150, 300].map((delay) => (
                 <span
@@ -164,6 +170,17 @@ export function HelperChat({ messages, isBusy, onBack, onSend, onChange, onMore,
       </form>
     </>
   );
+}
+
+// Tells a waiting guest that something still happens.
+function SlowNote() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timers = [4, 11].map((second) => setTimeout(() => setSeconds(second), second * 1000));
+    return () => timers.forEach(clearTimeout);
+  }, []);
+  if (!seconds) return <span className="sr-only">One moment…</span>;
+  return <span className="mb-1.5 block">{seconds < 11 ? "Still looking…" : "The AI is slow right now. A few more seconds…"}</span>;
 }
 
 const helperBubble =

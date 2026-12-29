@@ -6,6 +6,21 @@
 
 # keys: these go into Vercel's settings instead
 .env*
+.envrc
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+credentials.json
+service-account*.json
+
+# copies of the database
+*.sql.gz
+*.dump
+*.sqlite
+*.sqlite3
 
 # not needed online
 /tests

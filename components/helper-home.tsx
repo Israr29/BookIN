@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronRight, SendHorizontal, Trash2 } from "lucide-react";
+import { useState } from "react";
 
 import { HelperLogo } from "@/components/helper-logo";
 import { Logo } from "@/components/logo";
@@ -94,8 +95,11 @@ export function HelperHome({ chats, now, onOpen, onNew }: Props) {
   );
 }
 
+type MessagesProps = Props & { onDelete: (chatId: string) => void; onDeleteAll: () => void; isGuest: boolean };
+
 // The list of every chat.
-export function HelperMessages({ chats, now, onOpen, onNew, onDelete }: Props & { onDelete: (chatId: string) => void }) {
+export function HelperMessages({ chats, now, onOpen, onNew, onDelete, onDeleteAll, isGuest }: MessagesProps) {
+  const [isAsking, setIsAsking] = useState(false); // "Delete all chats" asks once more
   return (
     <>
       <div className="border-b px-5 py-5">
@@ -120,7 +124,24 @@ export function HelperMessages({ chats, now, onOpen, onNew, onDelete }: Props & 
                 </li>
               ))}
             </ul>
-            <p className="px-5 py-4 text-xs text-muted-foreground">Your chats are only saved in this browser.</p>
+            <div className="space-y-2 px-5 py-4">
+              <p className="text-xs text-muted-foreground">
+                {isGuest
+                  ? "These chats are only saved in this browser. Anyone who uses it without logging in can see them."
+                  : "Your chats are only saved in this browser, and only show when you are logged in."}
+              </p>
+              <button
+                type="button"
+                onClick={() => (isAsking ? onDeleteAll() : setIsAsking(true))}
+                onBlur={() => setIsAsking(false)}
+                className={cn(
+                  "-ml-2 cursor-pointer rounded-lg px-2 py-1.5 text-sm font-medium underline underline-offset-2 outline-none hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring/50",
+                  isAsking && "text-destructive",
+                )}
+              >
+                {isAsking ? "Yes, delete all chats" : "Delete all chats"}
+              </button>
+            </div>
           </>
         ) : (
           <div className="m-auto px-8 text-center">

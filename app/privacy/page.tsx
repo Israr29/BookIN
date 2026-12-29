@@ -38,7 +38,7 @@ export default function PrivacyPage() {
           { name: "Wishlists", text: "The names of your lists and the places in them." },
           {
             name: "Bookings",
-            text: "The place, dates, number of guests, price, discount code, payment and refund numbers from Safepay, and when we emailed you. We never get your card number.",
+            text: "The place and how it looked when you booked it, your dates, number of guests, price, discount code, payment and refund numbers from Safepay, when you paid, and when we emailed you. We never get your card number.",
           },
           {
             name: "Tries",
@@ -58,7 +58,8 @@ export default function PrivacyPage() {
 
       <h2>What stays in your browser</h2>
       <p>
-        Your chats with the trip helper are saved only in your own browser. The <Link href="/cookies">Cookies</Link> page
+        Your chats with the trip helper are saved only in your own browser, separately for each account. Chats from when
+        you aren&apos;t logged in can be read by anyone who uses the same browser. The <Link href="/cookies">Cookies</Link> page
         lists everything BookIN keeps there.
       </p>
 
@@ -88,12 +89,12 @@ export default function PrivacyPage() {
           },
           {
             name: "Ahrefs",
-            text: "Counts the visits to BookIN when it is online, so we can see which pages people use. It gets the address of each page you open, the links you click (their address can hold dates, guests or a booking number), when you send a form but not what you typed, the website you came from, your browser, language and screen size. It works out your country and city from your IP address and says it doesn't keep that address. It sets no cookies, and says it recognizes the same visitor only within one day.",
+            text: "Counts the visits to BookIN when it is online, so we can see which pages people use. It only runs on the homepage, the lists of places, the pages of homes and hotels, and these information pages, never on your profile, trips, wishlists or checkout. It gets the address of the page without your dates, guests or search words, the links you click, when you send a form but not what you typed, the website you came from, your browser, language and screen size. It works out your country and city from your IP address and says it doesn't keep that address. It sets no cookies, and says it recognizes the same visitor only within one day.",
           },
           { name: "Google login", text: "Only if you press the Google button. Google then knows that you use BookIN." },
           {
             name: "Unsplash, OpenStreetMap and OpenFreeMap",
-            text: "Photos and maps load straight from these services, so they see your IP address and browser. The map services also see which area you look at.",
+            text: "Photos and maps load straight from these services, so they see your IP address and browser. The map services also see which area you look at. The OpenStreetMap map on a home or hotel page only loads when you press “Show the map”.",
           },
         ]}
       />

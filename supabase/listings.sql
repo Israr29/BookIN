@@ -181,10 +181,11 @@ create or replace function public.find_listings(
   bed_kind text default null,             -- 'single' or 'king'. Only hotel rooms say which kind they have
   min_beds int default 0,                 -- how many beds, of that kind when there is one
   max_price int default null,             -- US dollars for one night
-  price_nights int default null,          -- with this, max_price is for the whole stay, cleaning included
+  price_nights int default null,          -- with this, both prices are for the whole stay, cleaning included
   amenity_groups jsonb default '[]',      -- [["Pool"], ["Washer", "Laundry"]] means a pool, and a washer or laundry
   word_groups jsonb default '[]',         -- [["quiet", "calm"]] shows places whose text has these words first
-  sort_by text default ''                 -- 'price', 'rating' or 'value' (a good rating for a fair price)
+  sort_by text default '',                -- 'price', 'rating' or 'value' (a good rating for a fair price)
+  min_price int default null              -- US dollars for one night, for "over $150"
 )
 returns setof public.listings
 language plpgsql stable
@@ -233,6 +234,11 @@ begin
       max_price is null
       or offer.per_night * coalesce(price_nights, 1)
         + case when price_nights is null then 0 else coalesce(listing.cleaning_fee, 0) end <= max_price
+    )
+    and (
+      min_price is null
+      or offer.per_night * coalesce(price_nights, 1)
+        + case when price_nights is null then 0 else coalesce(listing.cleaning_fee, 0) end >= min_price
     )
     and not exists (
       select from jsonb_array_elements(amenity_groups) as wanted
@@ -296,9 +302,17 @@ $$;
 
 -- Every city we have a place in, for the search bar.
 create or replace view public.destinations with (security_invoker = true) as
-  select distinct on (city) city, country, coalesce(property_type, 'Hotel') || ' stays' as summary
+  select distinct on (city)
+    city, country,
+    -- "House stays" is only true when a city has nothing else.
+    case
+      when count(distinct coalesce(property_type, 'Hotel')) = 1 then min(coalesce(property_type, 'Hotel')) || ' stays'
+      when bool_or(type = 'home') and bool_or(type = 'hotel') then 'Homes and hotels'
+      else 'Homes'
+    end as summary
   from public.listings
-  order by city, sort_order;
+  group by city, country
+  order by city, min(sort_order);
 
 revoke all on public.destinations from public, anon, authenticated;
 grant select on public.destinations to anon, authenticated;

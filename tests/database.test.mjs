@@ -170,6 +170,50 @@ test("a late payment still counts when nobody took the dates", async () => {
   await refuses(book(mia), "BK003");
 });
 
+test("a booking keeps when it was paid and how the place looked", async () => {
+  const booking = await book(sam);
+  assert.equal(booking.paid_at, null);
+  assert.deepEqual(booking.booked_place, {
+    type: "home", title: "A home", city: "Oslo", country: "Norway", propertyType: "Cabin", photo: { id: "photo" }, room: null,
+  });
+  await db.exec(`update listings set title = 'New name' where id = '${home}'`);
+  const paid = await confirm(booking.id);
+  assert.ok(paid.paid_at instanceof Date);
+  const again = await confirm(booking.id); // Safepay can tell us twice
+  assert.deepEqual([again.paid_at, again.booked_place.title], [paid.paid_at, "A home"]);
+  await db.exec(`update listings set title = 'A home' where id = '${home}'`);
+  assert.equal((await book(mia, { place: hotel, room: "double" })).booked_place.room, "Double");
+  // Our server may write down when it sends an email, but never these two.
+  await as("service_role", "update bookings set receipt_started_at = now() where id = $1", [booking.id]);
+  await refuses(as("service_role", "update bookings set paid_at = now()"), "42501");
+  await refuses(as("service_role", "update bookings set booked_place = null"), "42501");
+});
+
+test("the first day to check in is today at the place", async () => {
+  const firstDay = async (longitude, moment) =>
+    (await as("service_role", "select get_first_day($1, $2)::text as day", [longitude, moment]))[0].day;
+  assert.equal(await firstDay(73, "2027-01-10T12:00:00Z"), "2027-01-10"); // Naran, afternoon
+  assert.equal(await firstDay(73, "2027-01-10T21:00:00Z"), "2027-01-10"); // 2 at night there: the day before may still count
+  assert.equal(await firstDay(73, "2027-01-10T23:00:00Z"), "2027-01-11");
+  assert.equal(await firstDay(-116, "2027-01-11T05:00:00Z"), "2027-01-10"); // Canada, still the evening before
+  assert.equal(await firstDay(151, "2027-01-10T18:00:00Z"), "2027-01-11"); // Sydney is a day ahead of London
+  await refuses(book(sam, { from: -2, to: 2 }), "BK002");
+});
+
+test("a lowest price works for a night and for a whole stay", async () => {
+  const find = async (filters) => {
+    const names = Object.keys(filters).map((name, index) => `${name} => $${index + 1}`);
+    const rows = await as("anon", `select id from find_listings(${names.join(", ")})`, Object.values(filters));
+    return rows.map((row) => row.id);
+  };
+  assert.equal((await find({})).length, 6);
+  assert.deepEqual(await find({ max_price: 90 }), [hotel]); // 80 a night
+  assert.equal((await find({ min_price: 81 })).length, 5); // the homes, 100 a night
+  assert.deepEqual(await find({ min_price: 81, max_price: 99 }), []);
+  assert.equal((await find({ min_price: 230, price_nights: 2 })).length, 5); // 2 nights and 30 for cleaning
+  assert.equal((await find({ min_price: 231, price_nights: 2 })).length, 0);
+});
+
 test("only the guest can cancel, until 5 days before check-in", async () => {
   const booking = await book(sam);
   await confirm(booking.id);

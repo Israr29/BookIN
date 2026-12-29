@@ -84,8 +84,8 @@ BookIN runs on Vercel's free plan, straight from this folder.
 2. `npm run online-settings -- https://your-site.vercel.app` copies the settings from `.env.local` to Vercel.
 3. `npx vercel@latest --prod` puts the newest version online. Do this again after every change.
 
-Settings only count from the next `--prod`. Vercel uploads everything in this folder except the files in
-`.vercelignore`, so add anything private there.
+Settings only count from the next `--prod`. After a change in `supabase/`, run that file in Supabase first. Vercel uploads everything in this folder except the files in
+`.vercelignore`, so add anything private there and in `.gitignore`.
 
 ## Show BookIN's address in Google login
 

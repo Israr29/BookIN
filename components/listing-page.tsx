@@ -165,7 +165,7 @@ async function ListingDetails({ type, params }: Props) {
             <p className="mt-3">
               {listing.city}, {listing.country}
             </p>
-            <AreaMap listing={listing} />
+            <AreaMap city={listing.city} country={listing.country} latitude={listing.latitude} longitude={listing.longitude} />
           </Section>
 
           <Section title="Meet your host">

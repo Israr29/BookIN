@@ -3,6 +3,7 @@ import { revalidateTag } from "next/cache";
 import { readMessage } from "@/lib/payments";
 import { datesTag } from "@/lib/places";
 import { reportProblem } from "@/lib/problems";
+import { readText } from "@/lib/read-text";
 import { findTripByTracker, updateTrip } from "@/lib/trips";
 
 const maxSize = 100_000; // bytes
@@ -12,8 +13,9 @@ const maxSize = 100_000; // bytes
 // is online. On your own computer the trip page asks Safepay instead.
 export async function POST(request: Request) {
   // Safepay's messages are small, so we don't read anything big.
-  if (Number(request.headers.get("content-length") ?? 0) > maxSize) return new Response("Too big", { status: 413 });
-  const tracker = readMessage(await request.text(), request.headers.get("x-sfpy-signature") ?? "");
+  const text = await readText(request, maxSize);
+  if (text === null) return new Response("Too big", { status: 413 });
+  const tracker = readMessage(text, request.headers.get("x-sfpy-signature") ?? "");
   if (!tracker) return new Response("Wrong signature", { status: 400 });
 
   try {

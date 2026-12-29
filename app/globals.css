@@ -332,6 +332,127 @@
   }
 }
 
+/* The 404 page (app/not-found.tsx). Its colors look like the picture, so the white text can also
+   be read before the picture is there. */
+.lost-sky {
+  --clouds: 150cqh; /* how high the picture is: the clouds fill its lower half */
+  --below: 5.5rem; /* room for the trip helper's button */
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  container-type: size;
+  height: max(35rem, 100svh - 5.5625rem - 4rem); /* without the header and the bar below */
+  background: linear-gradient(#fbfbf9 30%, #7fbfe4 55%, #0a66ad 80%);
+}
+
+@media (min-width: 48rem) {
+  .lost-sky {
+    --clouds: 118cqh;
+    --below: 5.5cqh;
+    height: max(33rem, 100svh - 6.0625rem);
+  }
+}
+
+/* Wider than the page, so there is room to move. */
+.lost-back,
+.lost-front {
+  --wide: max(116cqw, var(--clouds) * 1.5);
+  position: absolute;
+  z-index: -3;
+  bottom: 0;
+  left: calc(50cqw - var(--wide) / 2);
+  width: var(--wide);
+  max-width: none;
+  height: var(--clouds);
+  object-fit: cover;
+  object-position: 50% 84%;
+}
+
+.lost-front {
+  z-index: -1;
+}
+
+.lost-number {
+  position: relative;
+  z-index: -2;
+  margin-block: auto;
+  font-size: min(48cqw, 58cqh);
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  text-align: center;
+  color: transparent;
+  background: linear-gradient(#0b4f63 15%, #0f766e 50%, #3aa7c9 85%) text;
+}
+
+@media (min-width: 48rem) {
+  .lost-number {
+    font-size: min(38cqw, 66cqh);
+  }
+}
+
+.lost-text {
+  position: relative;
+  padding-bottom: var(--below);
+  text-align: center;
+  color: #fff;
+}
+
+/* Makes the clouds behind the white text darker. */
+.lost-text::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -4rem 0 0;
+  background: linear-gradient(rgb(6 78 137 / 0), rgb(6 78 137 / 0.7) 4.25rem, rgb(6 78 137 / 0.82) 8rem);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lost-back {
+    animation: lost-drift 40s ease-in-out infinite alternate;
+  }
+  .lost-front {
+    --far: -4%;
+    animation: lost-drift 26s ease-in-out infinite alternate;
+  }
+  .lost-number {
+    animation: lost-rise 2.1s cubic-bezier(0.16, 0.8, 0.25, 1) backwards;
+  }
+  .lost-text > * {
+    animation: lost-appear 800ms ease-out 900ms backwards;
+  }
+  .lost-text > :nth-child(2) {
+    animation-delay: 1050ms;
+  }
+  .lost-text > :nth-child(3) {
+    animation-delay: 1200ms;
+  }
+}
+
+@keyframes lost-drift {
+  from {
+    transform: translateX(calc(var(--far, 3%) * -1));
+  }
+  to {
+    transform: translateX(var(--far, 3%));
+  }
+}
+
+@keyframes lost-rise {
+  from {
+    transform: translateY(52%);
+  }
+}
+
+@keyframes lost-appear {
+  from {
+    opacity: 0;
+    transform: translateY(1.125rem);
+  }
+}
+
 /* The price slider of the search page (components/filter-panel.tsx). --part says how far
    the round knob is, from 0 to 1. */
 .price-slider {

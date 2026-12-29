@@ -38,6 +38,9 @@ export async function HomeHero() {
       <PlaneWindows windows={views} />
       {/* No "await" here: the page shows at once and the places near the visitor follow. */}
       <HomeSearch destinations={getSortedDestinations()} />
+      <p className="mt-3 px-5 text-center text-[0.8125rem] text-muted-foreground">
+        A learning project. The places are samples and the payments are tests.
+      </p>
     </section>
   );
 }

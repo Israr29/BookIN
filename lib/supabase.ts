@@ -27,15 +27,25 @@ export const isHttps = siteUrl.startsWith("https://");
 // visitor sees "Try again" instead of a page that loads forever.
 const patience = 8_000; // milliseconds
 
+// While the site is being built nobody is waiting, and one slow answer would stop the whole
+// build. So then a slow question is asked again.
+const isBuilding = process.env.NEXT_PHASE === "phase-production-build";
+
 const fetchInTime: typeof fetch = async (input, options) => {
-  const tooLate = AbortSignal.timeout(patience);
-  const signal = options?.signal ? AbortSignal.any([options.signal, tooLate]) : tooLate;
-  try {
-    return await fetch(input, { ...options, signal });
-  } catch (error) {
-    // Supabase's own code tries again after most errors, but not after this one.
-    if (tooLate.aborted) throw new DOMException("Supabase didn't answer in time", "AbortError");
-    throw error;
+  for (let triesLeft = isBuilding ? 3 : 1; ; triesLeft--) {
+    const tooLate = AbortSignal.timeout(patience);
+    const signal = options?.signal ? AbortSignal.any([options.signal, tooLate]) : tooLate;
+    try {
+      const response = await fetch(input, { ...options, signal });
+      if (!isBuilding) return response;
+      // Waits for the whole answer, because it can also stop halfway.
+      const body = await response.arrayBuffer();
+      return new Response(body.byteLength ? body : null, response);
+    } catch (error) {
+      if (!tooLate.aborted) throw error;
+      // Supabase's own code tries again after most errors, but not after this one.
+      if (triesLeft === 1) throw new DOMException("Supabase didn't answer in time", "AbortError");
+    }
   }
 };
 const options = { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: fetchInTime } };

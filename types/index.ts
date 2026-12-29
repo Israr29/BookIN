@@ -85,10 +85,24 @@ export type Trip = {
   tracker: string | null; // Safepay's id for the payment page
   charge: string | null; // set once it is paid
   createdAt: string;
+  paidAt: string | null; // null for older trips
+  booked: BookedPlace | null; // how the place looked when it was booked. null for older trips
   refundedAt: string | null;
   receiptSentAt: string | null;
   cancelSentAt: string | null; // when the cancellation email went out
   isUnsure?: boolean; // Safepay didn't answer, so the guest may have paid already
+};
+
+// supabase/bookings.sql saves this with each booking, so an old receipt never changes when
+// the home or hotel does.
+export type BookedPlace = {
+  type: "home" | "hotel";
+  title: string;
+  city: string;
+  country: string;
+  propertyType: Home["propertyType"] | null; // null for hotels
+  photo: Photo | null;
+  room: string | null; // the room's name, null for homes
 };
 
 export type Review = {
@@ -140,6 +154,7 @@ export type Wishlist = {
 
 export type Account = {
   user: User | null; // null when nobody is logged in
+  owner: string; // a scrambled account number, or "guest". Keeps the chats of two people in one browser apart
   wishlists: Wishlist[];
   isLoginReady: boolean; // false until Supabase is connected
   hasGoogle: boolean;

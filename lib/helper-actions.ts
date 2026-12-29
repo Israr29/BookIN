@@ -8,9 +8,9 @@ import { findPlaces, getDestinations, getPlacesById, isListingId, type Filters }
 import { reportProblem } from "@/lib/problems";
 import { getIp, isAllowed } from "@/lib/rate-limit";
 import { countGuests, countNights, getTripQuery } from "@/lib/search";
-import { isHelperReady, readMessage, writeReply, type Answer, type Findings, type Line } from "@/lib/trip-ai";
+import { HelperError, isHelperReady, readMessage, writeReply, type Answer, type Findings, type Line } from "@/lib/trip-ai";
 import { getVisitor, mayUseAI } from "@/lib/visitor";
-import { amenityNames, checkWishes, findQuote, getChips, hasBeds, hasPrice, maxSentence, type Chip, type Wishes } from "@/lib/wishes";
+import { amenityNames, checkWishes, findQuote, getChips, hasBeds, hasImpossiblePrice, hasPrice, maxSentence, mentionsMoney, type Chip, type Wishes } from "@/lib/wishes";
 import type { Listing } from "@/types";
 
 const pageSize = 5;
@@ -37,6 +37,7 @@ export type HelperReply = {
   matches: Match[];
   total: number;
   ideas: (Chip & { total: number })[]; // what does match when nothing fits everything
+  canRetry?: boolean; // the answer didn't come, so the guest may send the same message again
 };
 
 const say = (text: string): HelperReply => ({ text, wishes: null, chips: [], matches: [], total: 0, ideas: [] });
@@ -66,8 +67,13 @@ export async function askHelper(message: string, before: ChatSoFar): Promise<Hel
   try {
     const shown = await getPlacesById(readIds(before?.shown));
     answer = await readMessage({ message: sentence, chat, filters: old, places: shown.map(toFacts) }, names, today);
-  } catch {
-    return say("I can't answer right now. Please try again in a minute, or use the search bar.");
+  } catch (error) {
+    // 429 is Google's number for "too many questions".
+    const isFull = error instanceof HelperError && error.message.startsWith("429");
+    const text = isFull
+      ? "The free AI has no questions left for the moment, so I didn't search. Please try again in a minute, or use the search bar."
+      : `The AI can't answer right now, so I didn't search. ${old ? "Your earlier search is still here. " : ""}Please try again, or use the search bar.`;
+    return { ...say(text), canRetry: true };
   }
   if (answer.intent !== "search") return say(String(answer.reply).trim());
 
@@ -76,15 +82,22 @@ export async function askHelper(message: string, before: ChatSoFar): Promise<Hel
   let canSearch = true;
 
   // The AI must not make up a limit, and it can't know today's exchange rates.
-  if (wishes.maxPrice && wishes.maxPrice !== old?.maxPrice) {
-    if (!hasPrice(sentence, wishes.maxPrice)) wishes.maxPrice = 0;
-    else if (typeof answer.currency === "string" && answer.currency && answer.currency.toUpperCase() !== "USD") {
-      wishes.maxPrice = 0;
-      notes.push("Prices on BookIN are in US dollars, so I didn't use your limit. Please tell me your limit in dollars.");
+  const isOtherMoney = typeof answer.currency === "string" && answer.currency !== "" && answer.currency.toUpperCase() !== "USD";
+  const priceNotes = new Set<string>();
+  for (const limit of ["maxPrice", "minPrice"] as const) {
+    if (!wishes[limit] || wishes[limit] === old?.[limit]) continue;
+    if (!hasPrice(sentence, wishes[limit])) {
+      wishes[limit] = 0;
+      if (mentionsMoney(sentence)) priceNotes.add("I'm not sure which price you mean, so I didn't use it. Please write it as a number, such as $150.");
+    } else if (isOtherMoney) {
+      wishes[limit] = 0;
+      priceNotes.add("Prices on BookIN are in US dollars, so I didn't use your limit. Please tell me your limit in dollars.");
     }
   }
-  if (wishes.maxPrice && wishes.priceFor === "stay" && !countNights(wishes) && !wishes.nights) {
-    notes.push(`Is $${wishes.maxPrice} for the whole stay? Then please tell me how many nights.`);
+  notes.push(...priceNotes);
+  const limit = wishes.maxPrice || wishes.minPrice;
+  if (limit && wishes.priceFor === "stay" && !countNights(wishes) && !wishes.nights) {
+    notes.push(`Is $${limit} for the whole stay? Then please tell me how many nights.`);
     canSearch = false;
   }
   if ((answer.from || answer.to) && !wishes.from) {
@@ -156,7 +169,22 @@ async function search(wishes: Wishes, notes: string[], message: string, chat: Li
   const understood = chips.map((chip) => chip.label);
   try {
     const order = getOrder(await getVisitor());
-    const { listings, total } = await findPlaces({ ...toFilters(wishes), ...order }, pageSize);
+    // Two price limits that can't both be true. The guest decides which one stays.
+    if (hasImpossiblePrice(wishes)) {
+      const choices = await Promise.all(
+        chips
+          .filter((chip) => !hasImpossiblePrice(chip.without))
+          .map(async (chip) => ({ ...chip, total: (await findPlaces({ ...toFilters(chip.without), ...order }, 1)).total })),
+      );
+      const question = `No place can cost at least $${wishes.minPrice} and at most $${wishes.maxPrice}. Which of the two should I leave out?`;
+      const text = await tell({ message, chat, understood, notes: [...notes, question], found: null, places: [] }, [...notes, question].join(" "));
+      return { text, wishes, chips, matches: [], total: 0, ideas: choices };
+    }
+
+    const { listings, total, ignoresMinPrice } = await findPlaces({ ...toFilters(wishes), ...order }, pageSize);
+    if (ignoresMinPrice) {
+      return search({ ...wishes, minPrice: 0 }, [...notes, "I can't search by a lowest price yet, so some of these cost less."], message, chat);
+    }
     if (total > 0) {
       const matches = listings.map((listing) => toMatch(listing, wishes));
       const places = listings.map((listing, index) => ({
@@ -183,7 +211,7 @@ async function search(wishes: Wishes, notes: string[], message: string, chat: Li
     return { text, wishes, chips, matches: [], total: 0, ideas: useful };
   } catch (error) {
     reportProblem("The trip helper could not search", error);
-    return say("I couldn't load the places. Please try again in a minute.");
+    return { ...say("I couldn't load the places, so I don't know yet what fits. Please try again in a minute."), canRetry: true };
   }
 }
 
@@ -206,7 +234,8 @@ function toFilters(wishes: Wishes): Filters {
     bedKind: wishes.bedKind || undefined,
     beds: wishes.beds || undefined,
     maxPrice: wishes.maxPrice || undefined,
-    priceNights: wishes.maxPrice && wishes.priceFor === "stay" ? countNights(wishes) || wishes.nights || undefined : undefined,
+    minPrice: wishes.minPrice || undefined,
+    priceNights: (wishes.maxPrice || wishes.minPrice) && wishes.priceFor === "stay" ? countNights(wishes) || wishes.nights || undefined : undefined,
     amenityGroups: wishes.amenities.length ? wishes.amenities.map((key) => amenityNames[key]) : undefined,
     wordGroups: wishes.words.length ? wishes.words : undefined,
     sortBy: wishes.sortBy || undefined,

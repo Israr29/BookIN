@@ -2,6 +2,7 @@ import { Document, Font, Page, Path, renderToBuffer, StyleSheet, Svg, Text, View
 import path from "node:path";
 
 import { homeLine, homeStroke, logoBox, teal, wordShape } from "@/lib/logo";
+import { breakLong } from "@/lib/break-long";
 import type { Receipt } from "@/lib/receipt";
 
 // The PDF copy of the receipt. It is written like any React component, but with
@@ -16,7 +17,7 @@ Font.register({
     { src: path.join(fonts, "figtree-latin-700-normal.woff"), fontWeight: 700 },
   ],
 });
-Font.registerHyphenationCallback((word) => [word]); // never cuts a word in two
+Font.registerHyphenationCallback((word) => [word]); // never cuts a word in two, breakLong() does that
 
 const styles = StyleSheet.create({
   page: { padding: 48, fontFamily: "Figtree", fontSize: 10.5, lineHeight: 1.45, color: "#222222" },
@@ -27,6 +28,10 @@ const styles = StyleSheet.create({
   bold: { fontWeight: 600 },
   section: { borderTop: "1px solid #dddddd", paddingTop: 18, marginTop: 18 },
   column: { width: "48%" },
+  badge: {
+    backgroundColor: "#fff4d6", border: "1px solid #e8c766", borderRadius: 6,
+    paddingVertical: 7, paddingHorizontal: 12, marginBottom: 22, fontWeight: 600,
+  },
 });
 
 // The font only has Latin letters. A name in another script would come out
@@ -47,21 +52,22 @@ function ReceiptPdf({ receipt }: { receipt: Receipt }) {
   return (
     <Document title={`Receipt ${number}`} author="BookIN" language="en">
       <Page size="A4" style={styles.page}>
-        <View style={[styles.row, { alignItems: "center", marginBottom: 32 }]}>
+        <View style={[styles.row, { alignItems: "center", marginBottom: 20 }]}>
           <PdfLogo />
-          <Text style={styles.title}>Receipt</Text>
+          <Text style={styles.title}>{receipt.isRefunded ? "Refund receipt" : "Receipt"}</Text>
         </View>
+        <Text style={styles.badge}>TEST. No real money moved, and this is not a real booking.</Text>
 
         <View style={styles.row}>
           <View style={styles.column}>
             <Text style={styles.gray}>Billed to</Text>
-            {isLatin(guest.name) && <Text style={styles.bold}>{guest.name}</Text>}
-            <Text>{guest.email}</Text>
+            {isLatin(guest.name) && <Text style={styles.bold}>{breakLong(guest.name)}</Text>}
+            <Text>{breakLong(guest.email)}</Text>
           </View>
           <View style={styles.column}>
             <Line label="Receipt number" value={number} />
-            <Line label="Date paid" value={receipt.bookedOn} />
-            <Line label="Payment" value="Card, through Safepay" />
+            <Line label="Date paid" value={receipt.paidOn} />
+            <Line label="Payment" value="Test card, through Safepay" />
           </View>
         </View>
 
@@ -94,7 +100,7 @@ function ReceiptPdf({ receipt }: { receipt: Receipt }) {
             <Line key={label} label={label} value={amount} />
           ))}
           <View style={[styles.row, { borderTop: "1px solid #dddddd", marginTop: 8, paddingTop: 10, fontSize: 13 }]}>
-            <Text style={styles.bold}>Total paid (USD)</Text>
+            <Text style={styles.bold}>Total paid (USD, test)</Text>
             <Text style={styles.bold}>{total}</Text>
           </View>
           {receipt.isRefunded && <Line label="Refunded to your card" value={`-${total}`} />}
@@ -134,8 +140,8 @@ function PdfLogo() {
 function Line({ label, value }: { label: string; value: string }) {
   return (
     <View style={[styles.row, { paddingVertical: 2 }]}>
-      <Text style={styles.gray}>{label}</Text>
-      <Text>{value}</Text>
+      <Text style={[styles.gray, { flexShrink: 0, marginRight: 16 }]}>{label}</Text>
+      <Text style={{ flexShrink: 1, textAlign: "right" }}>{value}</Text>
     </View>
   );
 }

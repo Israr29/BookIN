@@ -11,6 +11,7 @@ export const facts = `
 - Cancelling is free up to 5 days before check-in. After that there is no refund. It is done from the booking under Trips. The money goes back to the card.
 - After paying, guests get a receipt by email with a PDF. They can also download it from the booking under Trips.
 - Log in or sign up with the round profile button: at the top on computers, at the bottom on phones. Personal details in the profile are encrypted.
+- The place on a home or hotel page has a "Show the map" button.
 - The heart on a home or hotel saves it to a wishlist.
 - Homes: check in after 3:00 PM, check out before 11:00 AM. Hotels: check in after 2:00 PM, check out before 12:00 PM.
 - No smoking inside. Quiet after 10:00 PM. Pets only where the amenities say "Pets allowed".

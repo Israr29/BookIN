@@ -6,7 +6,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { canPickDay } from "@/lib/booking";
 import { formatDates, toDate, toText } from "@/lib/search";
 import type { Booking } from "@/lib/use-booking";
-import { cn } from "@/lib/utils";
+import { useMedia } from "@/lib/use-media";
 
 type Props = {
   booking: Booking;
@@ -18,6 +18,7 @@ type Props = {
 // Pick a check-in day, then a checkout day. Booked days are crossed out.
 export function TripCalendar({ booking, heading: Heading, onDone, className }: Props) {
   const { listing, today, trip, nights, change } = booking;
+  const isWide = useMedia("(min-width: 768px)"); // phones only have room for one month
   const [start, setStart] = useState(""); // set while only the check-in day is picked
 
   if (!today) return <div className="h-96 rounded-2xl bg-muted" />;
@@ -49,7 +50,7 @@ export function TripCalendar({ booking, heading: Heading, onDone, className }: P
       </p>
       <Calendar
         mode="range"
-        numberOfMonths={2}
+        numberOfMonths={isWide ? 2 : 1}
         showOutsideDays={false}
         startMonth={toDate(today)}
         defaultMonth={toDate(trip.from > today ? trip.from : today)}
@@ -57,11 +58,7 @@ export function TripCalendar({ booking, heading: Heading, onDone, className }: P
         selected={start ? { from: toDate(start) } : { from: toDate(trip.from), to: toDate(trip.to) }}
         onSelect={(_, day) => pick(day)}
         classNames={{ disabled: "text-muted-foreground line-through opacity-50" }}
-        // Phones have room for one month, so the second one is hidden there.
-        className={cn(
-          "mt-5 w-full p-0 [--cell-radius:1.5rem] [--cell-size:2rem] md:[&_.rdp-months]:gap-8 xl:[--cell-size:2.5rem]",
-          "max-md:[&_.rdp-month:last-child]:hidden",
-        )}
+        className="mt-5 w-full p-0 [--cell-radius:1.5rem] [--cell-size:2rem] md:[&_.rdp-months]:gap-8 xl:[--cell-size:2.5rem]"
       />
       <div className="mt-3 flex h-8 justify-end">
         {(start || trip.from) && (

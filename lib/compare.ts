@@ -1,3 +1,4 @@
+import { money } from "@/lib/listings";
 import type { Listing } from "@/types";
 
 // Comparing places side by side. components/compare-window.tsx shows it.
@@ -28,14 +29,32 @@ export type Verdict = {
   bestId: string; // "" when none of them has room for everyone
   notes: Record<string, string>; // one short text for each place
   wanted: string[]; // the amenities that the guest asked for
+  asked: AskedFact[]; // what else they want to know, such as the price
 };
+
+// What a guest can ask about besides the amenities. The page shows these from our own data
+// next to the AI's text, so a price is never the AI's own.
+export const askedFacts = ["price", "total", "rating", "guests", "dates"] as const;
+export type AskedFact = (typeof askedFacts)[number];
+
+export function getAskedFacts(place: Omit<ComparedPlace, keyof PickedPlace>, asked: AskedFact[]) {
+  const texts: Record<AskedFact, string> = {
+    price: `${money(place.perNight)} a night`,
+    total: place.nights ? `${money(place.total)} for ${place.nights === 1 ? "1 night" : `${place.nights} nights`}` : `${money(place.perNight)} a night`,
+    rating: `Rated ${place.rating.toFixed(2)}`,
+    guests: place.guests === 1 ? "Room for 1 guest" : `Room for ${place.guests} guests`,
+    dates: place.nights ? (place.isFree ? "Free on your dates" : "Not free on your dates") : "Pick dates to see if it is free",
+  };
+  return [...new Set(askedFacts.filter((fact) => asked.includes(fact)).map((fact) => texts[fact]))];
+}
 
 export type AmenityRow = { name: string; has: boolean[]; isWanted: boolean };
 
-const mostAmenities = 7;
+export const firstAmenities = 7; // the rest opens with a button
 
-// The amenities that help to choose: first what the guest asked for, then what only some
-// of the places have, then what they all have.
+// The amenities, with the ones that help to choose first: what the guest asked for, then
+// what only some of the places have, then what they all have. The places take turns, so the
+// first rows don't only show what one of them offers.
 export function getAmenityRows(places: Pick<ComparedPlace, "amenities">[], wanted: string[] = []): AmenityRow[] {
   const names = [...new Set(places.flatMap((place) => place.amenities))];
   const rows = names.map((name) => ({
@@ -43,24 +62,33 @@ export function getAmenityRows(places: Pick<ComparedPlace, "amenities">[], wante
     has: places.map((place) => place.amenities.includes(name)),
     isWanted: wanted.includes(name),
   }));
-  const getRank = ({ has, isWanted }: AmenityRow) => {
-    if (isWanted) return 0;
-    const count = has.filter(Boolean).length;
-    if (count === has.length) return 4;
-    return places.length - count; // two of three says more than one of three
+  const count = ({ has }: AmenityRow) => has.filter(Boolean).length;
+  const inTurns = (list: AmenityRow[]) => {
+    const turns = places.map(() => 0); // how many rows each place has had
+    const sorted = list
+      .sort((a, b) => count(b) - count(a)) // two of three says more than one of three
+      .map((row) => {
+        const place = row.has.indexOf(true);
+        return { row, place, turn: turns[place]++ };
+      });
+    return sorted.sort((a, b) => a.turn - b.turn || a.place - b.place).map(({ row }) => row);
   };
-  return rows.sort((a, b) => getRank(a) - getRank(b)).slice(0, mostAmenities);
+  return [
+    ...inTurns(rows.filter((row) => row.isWanted)),
+    ...inTurns(rows.filter((row) => !row.isWanted && count(row) < places.length)),
+    ...inTurns(rows.filter((row) => !row.isWanted && count(row) === places.length)),
+  ];
 }
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
-type Candidate = { id: string; amenities: string[]; mostGuests: number };
+type Candidate = { id: string; amenities: string[]; mostGuests: number; freeOnTheirDates?: boolean };
 
 // The AI's answer comes from outside, so nothing in it is used unchecked. Returns null
 // when a part is missing or about another place. "guests" is the number in the search, for
 // when the guest didn't write one.
 export function readVerdict(answer: Record<string, unknown>, places: Candidate[], guests: number): Verdict | null {
-  const { best, notes, wanted, people } = answer;
+  const { best, notes, wanted, people, asked } = answer;
   const chosen = places.find((place) => place.id === best);
   if (!chosen || !Array.isArray(notes)) return null;
 
@@ -68,6 +96,9 @@ export function readVerdict(answer: Record<string, unknown>, places: Candidate[]
   const count = typeof people === "number" && people > 0 ? people : guests;
   const hasRoom = places.some((place) => place.mostGuests >= count);
   if (hasRoom && chosen.mostGuests < count) return null;
+  // Neither is a taken place the best one, while another place that is big enough is free.
+  const isFree = (place: Candidate) => place.freeOnTheirDates !== false;
+  if (hasRoom && !isFree(chosen) && places.some((place) => place.mostGuests >= count && isFree(place))) return null;
   const bestId = hasRoom ? chosen.id : "";
 
   const texts: Record<string, string> = {};
@@ -78,5 +109,6 @@ export function readVerdict(answer: Record<string, unknown>, places: Candidate[]
   }
   const known = new Set(places.flatMap((place) => place.amenities));
   const names = Array.isArray(wanted) ? wanted.filter((name) => known.has(name)) : [];
-  return { bestId, notes: texts, wanted: names };
+  const facts = askedFacts.filter((fact) => Array.isArray(asked) && asked.includes(fact));
+  return { bestId, notes: texts, wanted: names, asked: facts };
 }
